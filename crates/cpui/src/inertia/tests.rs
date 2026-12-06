@@ -62,21 +62,24 @@ fn catching_stops_the_fling() {
 
 #[test]
 fn notches_in_a_run_glide_on_at_an_even_pace_and_add_up() {
-    // Four notches of 60 px drawn at 120 Hz, 83 ms apart and 117 ms apart, when the glide before
-    // has nearly stopped.
-    let (id, frame) = (Id(1), 1.0 / 120.0);
-    for apart in [10, 14] {
+    // Four notches of 60 px drawn at 120 Hz: 83 ms apart, 117 ms apart when the glide before has
+    // nearly stopped, and 200 ms apart when it has.
+    let (id, frame, start) = (Id(1), 1.0 / 120.0, Instant::now());
+    for apart in [10, 14, 24] {
         let mut inertia = Inertia::default();
         let mut steps = Vec::new();
         for tick in 0..120 {
             if tick % apart == 0 && tick < 4 * apart {
-                inertia.notch(id, 60.0, Duration::ZERO, frame);
+                let now = start + Duration::from_micros(tick * 1_000_000 / 120);
+                inertia.notch(id, 60.0, now, now, frame);
             }
             steps.push(inertia.glide(frame).map_or(0.0, |(_, step)| step));
         }
         assert!((steps.iter().sum::<f32>() - 240.0).abs() < 0.01);
-        // The first notch moves at once; after it, the speed never jumps from frame to frame.
+        // The first notch moves at once; after it, the speed never jumps from frame to frame, and
+        // once the second moves nothing stands still until the last.
         let jump = steps[1..].windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0, f32::max);
-        assert!(steps[1] > 8.0 && jump < 1.5, "{apart}: {steps:?}");
+        let flows = steps[apart as usize + 1..=3 * apart as usize].iter().all(|&step| step > 0.0);
+        assert!(steps[1] > 8.0 && jump < 1.5 && flows, "{apart}: {steps:?}");
     }
 }
