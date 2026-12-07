@@ -24,21 +24,21 @@ Results are written to `charts/results/echarts/`:
 
 The renderer is `crates/cpui-charts` (`echarts::Chart::parse(json)?.paint(frame, rect, font)`).
 
-## ECharts: status (2026-12-05)
+## ECharts: status (2026-12-07)
 
 - **Gallery:** 377 examples. 301 have TypeScript sources, and 265 render in the harness. The 8 that fail need map files (`regions`, CDN paths, a 404).
 - **Mismatch over the 265:**
 
 | Mismatch | Examples |
 |---|---|
-| under 1% | 61 |
-| under 2% | 82 |
-| under 5% | 133 |
-| under 10% | 176 |
-| under 20% | 219 |
+| under 1% | 70 |
+| under 2% | 93 |
+| under 5% | 141 |
+| under 10% | 180 |
+| under 20% | 220 |
 
-  The mean mismatch is 10.7%.
-- **Paint time:** median 0.5 ms, p90 4 ms.
+  The mean mismatch is 10.3%.
+- **Paint time:** median 0.4 ms, p90 3.6 ms.
   - The largest data sets take longer: candlestick-large (200k candles) 470 ms, scatter-large (2×1M points) 200 ms, bar-large (500k bars) 140 ms.
   - These are drawn through `Coverage`, which rasterizes a large-mode path in one pass.
   - Most of the remaining time goes to reading the option, which happens again on every paint.
@@ -47,13 +47,18 @@ The renderer is `crates/cpui-charts` (`echarts::Chart::parse(json)?.paint(frame,
 
 - **Cartesian:**
   - Value, category, time and log axes, using ECharts' nice ticks, label intervals, label hiding, `onZero` and outerBounds/`containLabel` layout.
+  - Turned axis labels (`axisLabel.rotate`), aligned as `innerTextLayout` aligns them, with end labels hidden by the overlap of their turned boxes.
   - Line (smooth, step, area, stack), bar (stack, background, radius, labels), scatter, effectScatter, heatmap, candlestick, boxplot and pictorialBar (as bars).
   - Large mode for bars, scatter and candlesticks.
   - `dataZoom` windows (filter mode) and horizontal sliders with their data shadow.
   - Multiple grids and axes, referenced by index or id.
 - **Other series:** pie (rose, padAngle, borderRadius, outside labels with label lines), funnel, gauge, radar, treemap (squarified, levels, color mapping, upper labels, breadcrumb) and sunburst (levels, palette lift, visualMap).
-- **Components:** title, legend, toolbox icons, and visualMap colors (continuous and piecewise).
-- **Data:** `series.data`, datasets (header rows, objects, `seriesLayoutBy`), `encode`, and flat typed arrays.
+- **Components:** title, legend, toolbox icons, and visualMap colors (continuous and piecewise) on bars, scatter, heatmaps and sunbursts.
+- **Data:**
+  - `series.data`, datasets (header rows, objects, `seriesLayoutBy`), `encode`, and flat typed arrays.
+  - Datasets by `datasetId`; the `filter` and `sort` transforms, and `ecStat:regression` with its formula label.
+  - Default encodes as ECharts makes them: columns counted for each dataset and layout, the value way without a category axis, and the name and value columns of pies and funnels.
+- **Labels:** series labels take zrender's colors: `#333` outside, and inside a gray picked by the fill's luminance.
 
 ### Not yet
 
@@ -61,8 +66,9 @@ The worst remaining examples fall into these groups:
 
 - Map, geo and SVG maps (`geo-*`, `map-*`): no geo or SVG map data.
 - Calendar, matrix, sankey, chord, themeRiver, parallel (partial), graph layouts (force and circular), tree, custom series (`renderItem` is a function and does not survive `getOption`), and flame graphs.
-- Rotated text: rotated axis labels, radial sunburst labels, and rotated pie labels.
+- Rotated text in series labels: radial sunburst labels, rotated bar and pie labels.
 - Function formatters, decals and patterns (`pie-pattern`), the visualMap and brush components, and vertical sliders.
+- Labels' halo: zrender outlines outside labels in the background color.
 - Screenshots taken mid-animation or on hover: for example, the treemap-simple breadcrumb shows the hovered node.
 
 ## LayerChart

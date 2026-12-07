@@ -357,6 +357,35 @@ pub struct Laid {
 }
 
 /// Reads a color string; gradients give their first stop.
+/// The color zrender gives a series label: its own `color`; the shape's color for `inherit`;
+/// or else, inside a shape filled with `fill`, a gray picked by the fill's luminance, and
+/// outside it `#333`.
+pub fn label_color(label: &Value, fill: &Fill, inside: bool) -> Color {
+    match label.get("color") {
+        Value::String(c) if c == "inherit" || c == "auto" => return fill.color(),
+        own => {
+            if let Some(c) = color_of(own) {
+                return c;
+            }
+        }
+    }
+    if !inside {
+        return Color::hex(0x333333);
+    }
+    // `Path.getInsideTextFill`: by luminance over black; gradients take the light gray.
+    let Fill::Solid(c) = fill else {
+        return Color::hex(0xcccccc);
+    };
+    let lum = (0.299 * c.r + 0.587 * c.g + 0.114 * c.b) * c.a;
+    if lum > 0.5 {
+        Color::hex(0x333333)
+    } else if lum > 0.2 {
+        Color::hex(0xeeeeee)
+    } else {
+        Color::hex(0xcccccc)
+    }
+}
+
 pub fn color_of(v: &Value) -> Option<Color> {
     Fill::of(v).map(|f| f.color())
 }

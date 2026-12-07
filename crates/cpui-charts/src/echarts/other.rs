@@ -8,7 +8,7 @@ use super::draw::{Align, Ctx, LineStyle, Shapes, VAlign};
 use super::layout;
 use super::number::{percent, round};
 use super::pie::{circle, sector};
-use super::style::{Fill, TextStyle, color_of};
+use super::style::{Fill, TextStyle, color_of, label_color};
 use super::symbol;
 use super::{Cell, Series, data_color};
 use crate::json::{Value, js_number};
@@ -115,14 +115,14 @@ pub fn funnel(ctx: &mut Ctx<'_, '_>, o: &Value, s: &Series<'_>) {
             let cy = (pts[0].1 + pts[1].1 + pts[2].1 + pts[3].1) / 4.0;
             if pos.starts_with("inside") || pos == "inner" || pos == "center" {
                 let st = TextStyle {
-                    color: Color::hex(0xffffff),
+                    color: label_color(label, &fill, true),
                     ..ctx.base
                 }
                 .with(label);
                 ctx.text(&text, (cx, cy), Align::Center, VAlign::Middle, &st);
             } else {
                 let st = TextStyle {
-                    color: fill.color(),
+                    color: label_color(label, &fill, false),
                     ..ctx.base
                 }
                 .with(label);

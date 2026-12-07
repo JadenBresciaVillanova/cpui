@@ -38,6 +38,8 @@ mod symbol;
 mod time;
 mod treemap;
 
+use std::collections::HashMap;
+
 use cpui_render::{Color, FontKind, Frame, Rect};
 
 use crate::json::Value;
@@ -195,16 +197,28 @@ impl<'o> Series<'o> {
         let palette = palette(o);
         let mut names: Vec<String> = Vec::new();
         let list = o.get("series").list();
-        let mut on_dataset = 0;
+        // `makeSeriesEncodeForAxisCoordSys`: series without an `encode` take a dataset's
+        // columns in turn, counted apart for each dataset and layout.
+        let mut on_dataset: HashMap<(usize, bool), usize> = HashMap::new();
         list.iter()
             .enumerate()
             .map(|(index, s)| {
                 let kind = s.get("type").str().unwrap_or("").to_string();
-                let (data, dims) = read_data(o, s, &kind);
-                let ordinal = on_dataset;
-                if s.get("data").is_null() {
-                    on_dataset += 1;
+                let (mut data, dims) = read_data(o, s, &kind);
+                let from_dataset = s.get("data").is_null();
+                let name_based = matches!(kind.as_str(), "pie" | "funnel");
+                if from_dataset && name_based {
+                    name_based_encode(s, &mut data, &dims);
                 }
+                let ordinal = if from_dataset && !name_based && s.get("encode").is_null() {
+                    let dataset = dataset_index(o, s.get("datasetId"), s.get("datasetIndex"));
+                    let by_row = s.get("seriesLayoutBy").str() == Some("row");
+                    let next = on_dataset.entry((dataset.unwrap_or(0), by_row)).or_default();
+                    *next += 1;
+                    *next - 1
+                } else {
+                    0
+                };
                 let mut name = s.get("name").text().unwrap_or_default();
                 if name.is_empty() && !dims.is_empty() && s.get("encode").is_null() {
                     name = dims.get(ordinal + 1).cloned().unwrap_or_default();
@@ -332,43 +346,8 @@ fn read_data<'o>(o: &'o Value, s: &'o Value, kind: &str) -> (Vec<Datum<'o>>, Vec
         return (out, Vec::new());
     }
     // A dataset: a header row of dimension names, then rows (or objects).
-    let index = s.get("datasetIndex").num().unwrap_or(0.0) as usize;
-    let dataset = o.get("dataset").list().get(index).unwrap_or(&Value::Null);
-    let source = dataset.get("source");
-    let rows = source.items();
-    let mut dims: Vec<String> = dataset
-        .get("dimensions")
-        .items()
-        .iter()
-        .filter_map(|d| d.text().or_else(|| d.get("name").text()))
-        .collect();
-    let mut table: Vec<Vec<Cell>> = Vec::new();
-    if let Some(first) = rows.first() {
-        if let Value::Object(map) = first {
-            if dims.is_empty() {
-                dims = map.keys().cloned().collect();
-            }
-            for r in rows {
-                table.push(dims.iter().map(|d| Cell::of(r.get(d))).collect());
-            }
-        } else {
-            let header = dims.is_empty()
-                && first
-                    .items()
-                    .iter()
-                    .any(|c| matches!(c, Value::String(s) if s.parse::<f64>().is_err()))
-                && first.items().iter().skip(1).all(|c| c.str().is_some());
-            let start = if header {
-                dims = first.items().iter().map(|c| c.text().unwrap_or_default()).collect();
-                1
-            } else {
-                0
-            };
-            for r in &rows[start..] {
-                table.push(r.items().iter().map(Cell::of).collect());
-            }
-        }
-    }
+    let index = dataset_index(o, s.get("datasetId"), s.get("datasetIndex")).unwrap_or(0);
+    let (mut table, mut dims) = dataset_table(o, index, 0);
     let by_row = s.get("seriesLayoutBy").str() == Some("row");
     if by_row {
         // Transpose: series read rows; dimension names come from the first column.
@@ -412,6 +391,480 @@ fn read_data<'o>(o: &'o Value, s: &'o Value, kind: &str) -> (Vec<Datum<'o>>, Vec
         })
         .collect();
     (out, dims)
+}
+
+/// `makeSeriesEncodeForNameBased`: a pie or funnel reading a dataset takes its value from
+/// `encode.value`, or else the first column of numbers, and its name from `encode.itemName`, or
+/// else the first column of text; each item keeps its value as its only cell.
+fn name_based_encode(s: &Value, data: &mut [Datum<'_>], dims: &[String]) {
+    let pick = |key: &str| dimension(s.path(&["encode", key]).list().first()?, dims);
+    let (value, name) = match (pick("value"), pick("itemName")) {
+        (Some(v), Some(n)) => (Some(v), Some(n)),
+        (v, n) => {
+            let guessed = guess_name_and_value(data, dims);
+            (v.or(guessed.map(|g| g.0)), n.or(guessed.map(|g| g.1)))
+        }
+    };
+    let Some(value) = value else {
+        return;
+    };
+    for d in data.iter_mut() {
+        if d.name.is_none() {
+            d.name = name.and_then(|n| match d.cells.get(n) {
+                Some(Cell::Str(s)) => Some(s.clone()),
+                Some(Cell::Num(v)) => Some(crate::json::js_number(*v)),
+                _ => None,
+            });
+        }
+        d.cells = vec![d.cells.get(value).cloned().unwrap_or(Cell::None)];
+    }
+}
+
+/// The value and name columns `makeSeriesEncodeForNameBased` guesses from the first five
+/// rows of each of the first five columns: the first column of numbers for the value, and the
+/// first column of text, or another, for the name.
+fn guess_name_and_value(data: &[Datum<'_>], dims: &[String]) -> Option<(usize, usize)> {
+    #[derive(PartialEq, Clone, Copy)]
+    enum Guess {
+        Number,
+        Text,
+    }
+    let width = data.iter().map(|d| d.cells.len()).max().unwrap_or(0).max(dims.len());
+    let named = dims.iter().position(|d| d == "name");
+    let guess = |i: usize| {
+        data.iter()
+            .take(5)
+            .find_map(|d| match d.cells.get(i) {
+                Some(Cell::Num(_)) => Some(Guess::Number),
+                Some(Cell::Str(_)) => Some(Guess::Text),
+                _ => None,
+            })
+            .unwrap_or(Guess::Number)
+    };
+    let (mut value, mut name): (Option<usize>, Option<usize>) = (None, None);
+    let mut guesses = Vec::new();
+    for i in 0..width.min(5) {
+        let g = guess(i);
+        guesses.push(g);
+        let number = g == Guess::Number;
+        if number && value.is_none() && Some(i) != named {
+            value = Some(i);
+        }
+        if name.is_none_or(|n| Some(n) == value || (!number && guesses[n] == Guess::Number)) {
+            name = Some(i);
+        }
+        if let (Some(v), Some(n)) = (value, name)
+            && guesses[n] != Guess::Number
+        {
+            return Some((v, named.unwrap_or(n)));
+        }
+    }
+    Some((value?, named.or(name)?))
+}
+
+/// The index of the dataset `id` names, or else `index`.
+fn dataset_index(o: &Value, id: &Value, index: &Value) -> Option<usize> {
+    if let Some(id) = id.text() {
+        let datasets = o.get("dataset").list();
+        if let Some(i) = datasets.iter().position(|d| d.get("id").text().as_deref() == Some(&id)) {
+            return Some(i);
+        }
+    }
+    index.num().map(|i| i as usize)
+}
+
+/// A dataset's rows and dimension names: its `source`, or its upstream's rows through its
+/// `transform`s.
+fn dataset_table(o: &Value, index: usize, depth: usize) -> (Vec<Vec<Cell>>, Vec<String>) {
+    let Some(dataset) = o.get("dataset").list().get(index) else {
+        return (Vec::new(), Vec::new());
+    };
+    let transform = dataset.get("transform");
+    if !transform.is_null() && depth < 8 {
+        let from = dataset_index(
+            o,
+            dataset.get("fromDatasetId"),
+            dataset.get("fromDatasetIndex"),
+        )
+        .unwrap_or(0);
+        if from != index {
+            let (mut table, dims) = dataset_table(o, from, depth + 1);
+            for step in transform.list() {
+                let config = step.get("config");
+                match step.get("type").str() {
+                    Some("filter") => table.retain(|row| holds(config, row, &dims)),
+                    Some("sort") => sort_rows(config, &mut table, &dims),
+                    Some("ecStat:regression") => table = regression(config, &table, &dims),
+                    _ => {}
+                }
+            }
+            return (table, dims);
+        }
+    }
+    let rows = dataset.get("source").items();
+    let mut dims: Vec<String> = dataset
+        .get("dimensions")
+        .items()
+        .iter()
+        .filter_map(|d| d.text().or_else(|| d.get("name").text()))
+        .collect();
+    let mut table: Vec<Vec<Cell>> = Vec::new();
+    if let Some(first) = rows.first() {
+        if let Value::Object(map) = first {
+            if dims.is_empty() {
+                dims = map.keys().cloned().collect();
+            }
+            for r in rows {
+                table.push(dims.iter().map(|d| Cell::of(r.get(d))).collect());
+            }
+        } else {
+            let header = dims.is_empty()
+                && first
+                    .items()
+                    .iter()
+                    .any(|c| matches!(c, Value::String(s) if s.parse::<f64>().is_err()))
+                && first.items().iter().skip(1).all(|c| c.str().is_some());
+            let start = if header {
+                dims = first.items().iter().map(|c| c.text().unwrap_or_default()).collect();
+                1
+            } else {
+                0
+            };
+            for r in &rows[start..] {
+                table.push(r.items().iter().map(Cell::of).collect());
+            }
+        }
+    }
+    (table, dims)
+}
+
+/// `ecStat:regression`: each row with numbers in the two dimensions, its y moved onto the fitted
+/// linear, exponential, logarithmic or polynomial curve, sorted by x, with the formula in
+/// column 2 of the last row (or the rows `formulaOn` names).
+fn regression(config: &Value, table: &[Vec<Cell>], dims: &[String]) -> Vec<Vec<Cell>> {
+    let picked = config.get("dimensions");
+    let xi = dimension(picked.at(0), dims).unwrap_or(0);
+    let yi = dimension(picked.at(1), dims).unwrap_or(1);
+    let rows: Vec<&Vec<Cell>> = table
+        .iter()
+        .filter(|r| {
+            r.get(xi).and_then(Cell::num).is_some() && r.get(yi).and_then(Cell::num).is_some()
+        })
+        .collect();
+    let at = |r: &Vec<Cell>, i: usize| r.get(i).and_then(Cell::num).unwrap_or(f64::NAN);
+    let points: Vec<(f64, f64)> = rows.iter().map(|r| (at(r, xi), at(r, yi))).collect();
+    let n = points.len() as f64;
+    let round = |v: f64, places: i32| {
+        let k = 10f64.powi(places);
+        crate::json::js_number((v * k).round() / k)
+    };
+    let (fit, expression): (Box<dyn Fn(f64) -> f64>, String) =
+        match config.get("method").str().unwrap_or("linear") {
+            "exponential" => {
+                let (mut sy, mut sxy, mut sxxy, mut sylny, mut sxylny) = (0.0, 0.0, 0.0, 0.0, 0.0);
+                for &(x, y) in &points {
+                    sy += y;
+                    sxy += x * y;
+                    sxxy += x * x * y;
+                    sylny += y * y.ln();
+                    sxylny += x * y * y.ln();
+                }
+                let denominator = sy * sxxy - sxy * sxy;
+                let coefficient = ((sxxy * sylny - sxy * sxylny) / denominator).exp();
+                let index = (sy * sxylny - sxy * sylny) / denominator;
+                let text = format!("y = {}e^({}x)", round(coefficient, 2), round(index, 2));
+                (Box::new(move |x| coefficient * (index * x).exp()), text)
+            }
+            "logarithmic" => {
+                let (mut slnx, mut sylnx, mut sy, mut slnx2) = (0.0, 0.0, 0.0, 0.0);
+                for &(x, y) in &points {
+                    slnx += x.ln();
+                    sylnx += y * x.ln();
+                    sy += y;
+                    slnx2 += x.ln() * x.ln();
+                }
+                let gradient = (n * sylnx - sy * slnx) / (n * slnx2 - slnx * slnx);
+                let intercept = (sy - gradient * slnx) / n;
+                let text = format!("y = {} + {}ln(x)", round(intercept, 2), round(gradient, 2));
+                (Box::new(move |x| gradient * x.ln() + intercept), text)
+            }
+            "polynomial" => {
+                let order = config.get("order").num().unwrap_or(2.0).max(0.0) as usize;
+                let k = order + 1;
+                // The normal equations: sum(x^(i+j)) c_j = sum(y x^i).
+                let mut a = vec![vec![0.0f64; k + 1]; k];
+                for (i, row) in a.iter_mut().enumerate() {
+                    for (j, cell) in row.iter_mut().take(k).enumerate() {
+                        *cell = points.iter().map(|&(x, _)| x.powi((i + j) as i32)).sum();
+                    }
+                    row[k] = points.iter().map(|&(x, y)| y * x.powi(i as i32)).sum();
+                }
+                let c = solve(a);
+                let mut text = String::from("y = ");
+                for i in (0..c.len()).rev() {
+                    if i > 1 {
+                        let places = i as i32 + 1;
+                        text += &format!("{}x^{i} + ", round(c[i], places));
+                    } else if i == 1 {
+                        text += &format!("{}x + ", round(c[i], 2));
+                    } else {
+                        text += &round(c[i], 2);
+                    }
+                }
+                let fit =
+                    move |x: f64| c.iter().enumerate().map(|(j, c)| c * x.powi(j as i32)).sum();
+                (Box::new(fit), text)
+            }
+            _ => {
+                let (mut sx, mut sy, mut sxy, mut sxx) = (0.0, 0.0, 0.0, 0.0);
+                for &(x, y) in &points {
+                    sx += x;
+                    sy += y;
+                    sxy += x * y;
+                    sxx += x * x;
+                }
+                let gradient = (n * sxy - sx * sy) / (n * sxx - sx * sx);
+                let intercept = sy / n - gradient * sx / n;
+                let text = format!("y = {}x + {}", round(gradient, 2), round(intercept, 2));
+                (Box::new(move |x| gradient * x + intercept), text)
+            }
+        };
+    let mut out: Vec<Vec<Cell>> = rows
+        .iter()
+        .map(|r| {
+            let mut r = (*r).clone();
+            let x = at(&r, xi);
+            r[yi] = Cell::Num(fit(x));
+            r
+        })
+        .collect();
+    out.sort_by(|a, b| at(a, xi).total_cmp(&at(b, xi)));
+    let on = config.get("formulaOn").str().unwrap_or("end");
+    if on != "none" {
+        let last = out.len().saturating_sub(1);
+        for (i, r) in out.iter_mut().enumerate() {
+            if r.len() < 3 {
+                r.resize(3, Cell::None);
+            }
+            let shown = on == "all" || (on == "start" && i == 0) || (on == "end" && i == last);
+            r[2] = Cell::Str(if shown {
+                expression.clone()
+            } else {
+                String::new()
+            });
+        }
+    }
+    out
+}
+
+/// Solves `k` linear equations given as rows of coefficients and the right-hand side, by
+/// Gaussian elimination with partial pivoting.
+fn solve(mut a: Vec<Vec<f64>>) -> Vec<f64> {
+    let k = a.len();
+    for col in 0..k {
+        let pivot = (col..k)
+            .max_by(|&i, &j| a[i][col].abs().total_cmp(&a[j][col].abs()))
+            .unwrap_or(col);
+        a.swap(col, pivot);
+        for row in col + 1..k {
+            let f = a[row][col] / a[col][col];
+            for c in col..=k {
+                a[row][c] -= f * a[col][c];
+            }
+        }
+    }
+    let mut x = vec![0.0; k];
+    for row in (0..k).rev() {
+        let rest: f64 = (row + 1..k).map(|c| a[row][c] * x[c]).sum();
+        x[row] = (a[row][k] - rest) / a[row][row];
+    }
+    x
+}
+
+/// The column a transform's `dimension` names, by name or index.
+fn dimension(v: &Value, dims: &[String]) -> Option<usize> {
+    match v {
+        Value::Number(n) => Some(*n as usize),
+        Value::String(s) => dims.iter().position(|d| d == s),
+        _ => None,
+    }
+}
+
+/// A raw value as a filter or sort compares it: a number, a string, or neither.
+#[derive(Debug, Clone, PartialEq)]
+enum Raw {
+    Num(f64),
+    Str(String),
+    None,
+}
+
+impl Raw {
+    fn of_cell(cell: Option<&Cell>) -> Raw {
+        match cell {
+            Some(Cell::Num(n)) => Raw::Num(*n),
+            Some(Cell::Str(s)) => Raw::Str(s.clone()),
+            _ => Raw::None,
+        }
+    }
+
+    fn of_value(v: &Value) -> Raw {
+        match v {
+            Value::Number(n) => Raw::Num(*n),
+            Value::String(s) => Raw::Str(s.clone()),
+            _ => Raw::None,
+        }
+    }
+
+    /// `numericToNumber`: the number, or the number a string holds; `NaN` otherwise.
+    fn float(&self) -> f64 {
+        match self {
+            Raw::Num(n) => *n,
+            Raw::Str(s) if !s.trim().is_empty() => s.trim().parse().unwrap_or(f64::NAN),
+            _ => f64::NAN,
+        }
+    }
+
+    /// `getRawValueParser`: `time`, `trim` or `number`.
+    fn parsed(self, parser: Option<&str>) -> Raw {
+        match (parser, self) {
+            (Some("time"), Raw::Str(s)) => time::parse(&s).map_or(Raw::None, Raw::Num),
+            (Some("trim"), Raw::Str(s)) => Raw::Str(s.trim().to_string()),
+            (Some("number"), raw) => Raw::Num(raw.float()),
+            (_, raw) => raw,
+        }
+    }
+}
+
+/// Whether `row` meets a filter transform's condition: `and`, `or`, `not`, or a dimension's
+/// relations, as `parseConditionalExpression` evaluates them.
+fn holds(cond: &Value, row: &[Cell], dims: &[String]) -> bool {
+    match cond {
+        Value::Bool(b) => return *b,
+        Value::Object(_) => {}
+        _ => return false,
+    }
+    if cond.get("and").truthy() {
+        return cond.get("and").items().iter().all(|c| holds(c, row, dims));
+    }
+    if cond.get("or").truthy() {
+        return cond.get("or").items().iter().any(|c| holds(c, row, dims));
+    }
+    if cond.get("not").truthy() {
+        return !holds(cond.get("not"), row, dims);
+    }
+    let parser = cond.get("parser").str();
+    let column = dimension(cond.get("dimension"), dims);
+    let value = Raw::of_cell(column.and_then(|i| row.get(i))).parsed(parser);
+    cond.members().filter(|(key, _)| !matches!(*key, "parser" | "dimension")).all(
+        |(key, operand)| {
+            let operand = Raw::of_value(operand).parsed(parser);
+            relation(key, &value, &operand)
+        },
+    )
+}
+
+/// One relation of a filter: `createFilterComparator`, or a regular expression reduced to a
+/// literal match with optional `^` and `$` anchors.
+fn relation(op: &str, value: &Raw, operand: &Raw) -> bool {
+    let op = match op {
+        "value" | "=" => "eq",
+        "<" => "lt",
+        "<=" => "lte",
+        ">" => "gt",
+        ">=" => "gte",
+        "!=" | "<>" => "ne",
+        op => op,
+    };
+    let equal = || match (value, operand) {
+        (Raw::Num(a), Raw::Num(b)) => a == b,
+        (Raw::Str(a), Raw::Str(b)) => a == b,
+        (Raw::Num(_), Raw::Str(_)) | (Raw::Str(_), Raw::Num(_)) => value.float() == operand.float(),
+        _ => false,
+    };
+    let (a, b) = (value.float(), operand.float());
+    match op {
+        "eq" => equal(),
+        "ne" => !equal(),
+        "lt" => a < b,
+        "lte" => a <= b,
+        "gt" => a > b,
+        "gte" => a >= b,
+        "reg" => {
+            let text = match value {
+                Raw::Num(n) => crate::json::js_number(*n),
+                Raw::Str(s) => s.clone(),
+                Raw::None => return false,
+            };
+            let Raw::Str(pattern) = operand else {
+                return false;
+            };
+            let (start, pattern) = match pattern.strip_prefix('^') {
+                Some(p) => (true, p),
+                None => (false, pattern.as_str()),
+            };
+            let (end, pattern) = match pattern.strip_suffix('$') {
+                Some(p) => (true, p),
+                None => (false, pattern),
+            };
+            match (start, end) {
+                (true, true) => text == pattern,
+                (true, false) => text.starts_with(pattern),
+                (false, true) => text.ends_with(pattern),
+                (false, false) => text.contains(pattern),
+            }
+        }
+        _ => true,
+    }
+}
+
+/// A sort transform: `SortOrderComparator` on each of the config's dimensions in turn, keeping
+/// the order of rows that compare equal.
+fn sort_rows(config: &Value, table: &mut [Vec<Cell>], dims: &[String]) {
+    let keys: Vec<(usize, bool, Option<&str>, f64)> = config
+        .list()
+        .iter()
+        .filter_map(|key| {
+            let column = dimension(key.get("dimension"), dims)?;
+            let desc = key.get("order").str() == Some("desc");
+            let incomparable = match key.get("incomparable").str() {
+                Some("min") => f64::NEG_INFINITY,
+                Some("max") => f64::INFINITY,
+                _ if desc => f64::NEG_INFINITY,
+                _ => f64::INFINITY,
+            };
+            Some((column, desc, key.get("parser").str(), incomparable))
+        })
+        .collect();
+    table.sort_by(|a, b| {
+        for &(column, desc, parser, incomparable) in &keys {
+            let a = Raw::of_cell(a.get(column)).parsed(parser);
+            let b = Raw::of_cell(b.get(column)).parsed(parser);
+            let order = sort_order(&a, &b, incomparable);
+            let order = if desc { order.reverse() } else { order };
+            if order != std::cmp::Ordering::Equal {
+                return order;
+            }
+        }
+        std::cmp::Ordering::Equal
+    });
+}
+
+/// How `SortOrderComparator` orders two values ascending: numbers by value, what is not a number
+/// as `incomparable`, and two strings that are not numbers by their text.
+fn sort_order(a: &Raw, b: &Raw, incomparable: f64) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+    let (fa, fb) = (a.float(), b.float());
+    match (fa.is_nan(), fb.is_nan()) {
+        (true, true) => match (a, b) {
+            (Raw::Str(x), Raw::Str(y)) => x.cmp(y),
+            (Raw::Str(_), _) => 0.0f64.partial_cmp(&incomparable).unwrap_or(Ordering::Equal),
+            (_, Raw::Str(_)) => incomparable.partial_cmp(&0.0).unwrap_or(Ordering::Equal),
+            _ => Ordering::Equal,
+        },
+        (true, false) => incomparable.partial_cmp(&fb).unwrap_or(Ordering::Equal),
+        (false, true) => fa.partial_cmp(&incomparable).unwrap_or(Ordering::Equal),
+        (false, false) => fa.partial_cmp(&fb).unwrap_or(Ordering::Equal),
+    }
 }
 
 /// The palette color of item `i` in series coloring by data (pie, funnel).

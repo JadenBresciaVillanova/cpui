@@ -36,6 +36,64 @@ impl Align {
     }
 }
 
+impl VAlign {
+    /// A `verticalAlign` or `baseline` option.
+    pub fn of(v: &Value) -> Option<VAlign> {
+        match v.str()? {
+            "top" => Some(VAlign::Top),
+            "middle" => Some(VAlign::Middle),
+            "bottom" => Some(VAlign::Bottom),
+            _ => None,
+        }
+    }
+}
+
+/// `AxisBuilder.innerTextLayout`: the turn of a label in the frame of an axis turned by
+/// `axis` radians, and its alignment, for a label turned `text` radians on screen on the side
+/// `direction` of the axis.
+pub fn inner_text_layout(axis: f32, text: f32, direction: f32) -> (f32, Align, VAlign) {
+    let diff = (text - axis).rem_euclid(TAU);
+    let near = |a: f32| a.abs() < 1e-4;
+    let (align, valign) = if near(diff) || near(diff - TAU) {
+        (
+            Align::Center,
+            if direction > 0.0 {
+                VAlign::Top
+            } else {
+                VAlign::Bottom
+            },
+        )
+    } else if near(diff - PI) {
+        (
+            Align::Center,
+            if direction > 0.0 {
+                VAlign::Bottom
+            } else {
+                VAlign::Top
+            },
+        )
+    } else if diff > 0.0 && diff < PI {
+        (
+            if direction > 0.0 {
+                Align::Right
+            } else {
+                Align::Left
+            },
+            VAlign::Middle,
+        )
+    } else {
+        (
+            if direction > 0.0 {
+                Align::Left
+            } else {
+                Align::Right
+            },
+            VAlign::Middle,
+        )
+    };
+    (diff, align, valign)
+}
+
 /// A line style: color, width, dash pattern, and the shape of ends and corners.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LineStyle {
@@ -254,6 +312,57 @@ impl<'f, 'a> Ctx<'f, 'a> {
         bounds.unwrap_or(Rect::new(x, top, 0.0, height))
     }
 
+    /// Draws `text` as [`Self::text`] does, turned `rotation` radians about its anchor
+    /// `(x, y)`, counterclockwise as `ECharts` turns, and aligned in its own turned frame;
+    /// returns the smallest upright rectangle around it.
+    pub fn text_turned(
+        &mut self,
+        text: &str,
+        (x, y): (f32, f32),
+        align: Align,
+        valign: VAlign,
+        st: &TextStyle,
+        rotation: f32,
+    ) -> Rect {
+        let turn = rotation.rem_euclid(TAU);
+        if !turn.is_finite() || turn < 1e-5 || TAU - turn < 1e-5 {
+            return self.text(text, (x, y), align, valign, st);
+        }
+        let text = plain(text);
+        let face = self.face(st);
+        let metrics = self.frame.metrics(face);
+        let lh = st.line();
+        let lines: Vec<&str> = text.split('\n').collect();
+        let height = lh * lines.len() as f32;
+        let top = match valign {
+            VAlign::Top => 0.0,
+            VAlign::Middle => -height / 2.0,
+            VAlign::Bottom => -height,
+        };
+        // zrender's rotation matrix: counterclockwise on screen, y pointing down.
+        let (sin, cos) = rotation.sin_cos();
+        let clip = self.rect;
+        let mut widest = 0.0f32;
+        for (i, line) in lines.iter().enumerate() {
+            let w = self.frame.measure(face, line);
+            widest = widest.max(w);
+            let left = match align {
+                Align::Left => 0.0,
+                Align::Center => -w / 2.0,
+                Align::Right => -w,
+            };
+            let baseline = top + lh * (i as f32 + 0.5) + metrics.x_height / 2.0;
+            if st.color.a > 0.0 && !line.is_empty() {
+                let at = (
+                    x + cos * left + sin * baseline,
+                    y - sin * left + cos * baseline,
+                );
+                (self.frame).text_rotated(face, at, line, -rotation, st.color, clip);
+            }
+        }
+        turned_box((x, y), widest, height, align, valign, rotation)
+    }
+
     /// Fills a rectangle.
     pub fn fill_rect(&mut self, r: Rect, fill: &Fill) {
         let r = normalize(r);
@@ -439,6 +548,121 @@ pub fn normalize(r: Rect) -> Rect {
         (r.y, r.h)
     };
     Rect::new(x, y, w, h)
+}
+
+/// The smallest upright rectangle around a `w` × `h` box aligned on `at` and turned
+/// `rotation` radians about it, counterclockwise as `ECharts` turns.
+pub fn turned_box(
+    (x, y): (f32, f32),
+    w: f32,
+    h: f32,
+    align: Align,
+    valign: VAlign,
+    rotation: f32,
+) -> Rect {
+    let left = match align {
+        Align::Left => 0.0,
+        Align::Center => -w / 2.0,
+        Align::Right => -w,
+    };
+    let top = match valign {
+        VAlign::Top => 0.0,
+        VAlign::Middle => -h / 2.0,
+        VAlign::Bottom => -h,
+    };
+    if rotation == 0.0 {
+        return Rect::new(x + left, y + top, w, h);
+    }
+    let corners = turned_corners((x, y), w, h, align, valign, rotation);
+    let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+    for (px, py) in corners {
+        (x0, y0, x1, y1) = (x0.min(px), y0.min(py), x1.max(px), y1.max(py));
+    }
+    Rect::new(x0, y0, x1 - x0, y1 - y0)
+}
+
+/// The corners of a `w` × `h` box aligned on `at` and turned `rotation` radians about it,
+/// counterclockwise as `ECharts` turns: top left, top right, bottom right and bottom left
+/// before the turn.
+pub fn turned_corners(
+    (x, y): (f32, f32),
+    w: f32,
+    h: f32,
+    align: Align,
+    valign: VAlign,
+    rotation: f32,
+) -> [(f32, f32); 4] {
+    let left = match align {
+        Align::Left => 0.0,
+        Align::Center => -w / 2.0,
+        Align::Right => -w,
+    };
+    let top = match valign {
+        VAlign::Top => 0.0,
+        VAlign::Middle => -h / 2.0,
+        VAlign::Bottom => -h,
+    };
+    let (sin, cos) = rotation.sin_cos();
+    [
+        (left, top),
+        (left + w, top),
+        (left + w, top + h),
+        (left, top + h),
+    ]
+    .map(|(lx, ly)| (x + cos * lx + sin * ly, y - sin * lx + cos * ly))
+}
+
+/// zrender's `BoundingRect.intersect`: whether `a` and `b` overlap once each is shrunk by
+/// `touch` on every side.
+pub fn rects_intersect(a: Rect, b: Rect, touch: f32) -> bool {
+    let (ax0, ax1, ay0, ay1) = (
+        a.x + touch,
+        a.right() - touch,
+        a.y + touch,
+        a.bottom() - touch,
+    );
+    let (bx0, bx1, by0, by1) = (
+        b.x + touch,
+        b.right() - touch,
+        b.y + touch,
+        b.bottom() - touch,
+    );
+    if ax0 > ax1 || ay0 > ay1 || bx0 > bx1 || by0 > by1 {
+        return false;
+    }
+    !(ax1 < bx0 || bx1 < ax0 || ay1 < by0 || by1 < ay0)
+}
+
+/// zrender's `OrientedBoundingRect.intersect`: whether two turned boxes, given by their corners
+/// as [`turned_corners`] gives them, overlap on each of their four axes once each extent is
+/// shrunk by `touch` at both ends.
+pub fn corners_intersect(a: &[(f32, f32); 4], b: &[(f32, f32); 4], touch: f32) -> bool {
+    let axes = |c: &[(f32, f32); 4]| {
+        [c[1], c[3]].map(|(x, y)| {
+            let (dx, dy) = (x - c[0].0, y - c[0].1);
+            let len = (dx * dx + dy * dy).sqrt();
+            if len > 0.0 {
+                (dx / len, dy / len)
+            } else {
+                (0.0, 0.0)
+            }
+        })
+    };
+    let extent = |axis: (f32, f32), c: &[(f32, f32); 4]| {
+        let (mut min, mut max) = (f32::MAX, f32::MIN);
+        for &(x, y) in c {
+            let p = x * axis.0 + y * axis.1;
+            (min, max) = (min.min(p), max.max(p));
+        }
+        (min + touch, max - touch)
+    };
+    for axis in axes(a).into_iter().chain(axes(b)) {
+        let ((a0, a1), (b0, b1)) = (extent(axis, a), extent(axis, b));
+        if a1 < a0 || b1 < b0 || a1 < b0 || a0 > b1 {
+            return false;
+        }
+    }
+    true
 }
 
 /// The smallest rectangle holding both.

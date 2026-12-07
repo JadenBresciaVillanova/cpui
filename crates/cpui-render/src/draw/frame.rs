@@ -24,6 +24,9 @@ use crate::{Color, FillRule, Font, FontKind, Path, Rect, StrokeStyle, TextAntial
 
 mod cells;
 mod effects;
+mod turned;
+
+pub(crate) use turned::GlyphCapture;
 
 pub use effects::Capture;
 
@@ -1636,6 +1639,11 @@ impl Frame<'_> {
             glyph.width as i32,
             glyph.height as i32,
         );
+
+        if let Some(capture) = self.scratch.capture.as_mut() {
+            capture.add(glyph.format, area, &glyph.data[..]);
+            return;
+        }
 
         let format = glyph.format;
         let color = match format {

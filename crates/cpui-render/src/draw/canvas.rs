@@ -510,6 +510,8 @@ pub(crate) struct Scratch {
     pub(crate) corners: Vec<u32>,
     /// The colors of the gradient being drawn.
     pub(crate) ramp: Vec<crate::gradient::Fine>,
+    /// Gathers glyph coverage instead of drawing it while text to turn is laid out.
+    pub(crate) capture: Option<crate::draw::frame::GlyphCapture>,
 }
 
 /// The radii `area` is rounded with, from the top left, clockwise, each at most half its shorter

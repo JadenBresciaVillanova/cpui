@@ -7,7 +7,7 @@ use cpui_render::{Color, Path, Rect};
 use super::draw::{Align, Ctx, LineStyle, Shapes, VAlign};
 use super::layout;
 use super::number::percent;
-use super::style::{Fill, TextStyle, color_of};
+use super::style::{Fill, TextStyle, color_of, label_color};
 use super::{Cell, Series, data_color};
 use crate::json::Value;
 
@@ -287,7 +287,7 @@ fn labels(ctx: &mut Ctx<'_, '_>, s: &Series<'_>, slots: &[Slot], (cx, cy): (f32,
                     Align::Center,
                     VAlign::Middle,
                     &TextStyle {
-                        color: Color::hex(0xffffff),
+                        color: label_color(label, &slot.fill, true),
                         ..st_own
                     }
                     .with(label)

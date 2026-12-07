@@ -28,6 +28,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - `Options::centered` opens a window in the middle of the main screen's work area, or of its parent. (#303)
 - `GradientShape::Line` and `GradientShape::Circle` lay a gradient out from one point to another or in a circle, as a canvas's linear and radial gradients do, and `Frame::stroke_path_gradient` strokes a path with any gradient.
 - `Path::bounds`, `Path::transform` and `Path::append` measure a path, move, scale or rotate it, and add one path to another.
+- `Frame::text_rotated` draws text turned by any angle about the start of its baseline, shaped as `Frame::text` shapes it, for the labels of a chart's axes and slices.
 - `pointer_moves` on a custom area runs `App::ui` on every pointer move over it, not only when the hovered widget changes, for content that follows the pointer such as a chart's tooltip.
 - The `CPUI_FRAMES` environment variable reports every frame's time to stderr, for benchmarks that measure from outside the app.
 - The `cpui-charts` crate, not yet published, draws ECharts options as ECharts lays them out, and `bench/` compares CPUI with shadcn-svelte and ECharts scene by scene.

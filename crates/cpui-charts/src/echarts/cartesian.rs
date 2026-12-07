@@ -1,15 +1,19 @@
 //! Grids: cartesian axes and the series drawn on them.
 
 use std::collections::HashMap;
+use std::f32::consts::FRAC_PI_2;
 
 use cpui_render::{Color, Path, Rect};
 
-use super::draw::{Align, Coverage, Ctx, LineStyle, VAlign, crisp, radii};
+use super::draw::{
+    Align, Coverage, Ctx, LineStyle, VAlign, corners_intersect, crisp, inner_text_layout, radii,
+    rects_intersect, turned_box, turned_corners,
+};
 use super::interact::{Hit, Shape, SliderSpot, Spot};
 use super::layout;
 use super::number::percent;
 use super::scale::{Kind, Nice, Scale};
-use super::style::{Fill, TextStyle, color_of};
+use super::style::{Fill, TextStyle, color_of, label_color};
 use super::symbol;
 use super::{Cell, Series, data_color, time};
 use crate::json::Value;
@@ -32,9 +36,38 @@ struct Label {
     /// Tick value (category index, data value, or power for log scales).
     tick: f64,
     text: String,
+    /// The smallest upright rectangle around the label, turned or not.
     rect: Rect,
+    /// The point the label is aligned on and turned about.
+    at: (f32, f32),
+    align: Align,
+    valign: VAlign,
+    /// Radians, counterclockwise on screen.
+    rotation: f32,
+    /// Width and height before the turn.
+    size: (f32, f32),
     shown: bool,
     off_interval: bool,
+}
+
+impl Label {
+    /// `labelIntersect`: whether two labels overlap by more than `touch`, tested on their
+    /// turned boxes unless both are upright.
+    fn intersects(&self, other: &Label, touch: f32) -> bool {
+        if !rects_intersect(self.rect, other.rect, touch) {
+            return false;
+        }
+        let upright = |l: &Label| l.rotation.sin().abs() < 1e-5;
+        if upright(self) && upright(other) {
+            return true;
+        }
+        corners_intersect(&self.corners(), &other.corners(), touch)
+    }
+
+    fn corners(&self) -> [(f32, f32); 4] {
+        let (w, h) = self.size;
+        turned_corners(self.at, w, h, self.align, self.valign, self.rotation)
+    }
 }
 
 /// An axis of a grid.
@@ -677,12 +710,17 @@ impl<'o> Grids<'o> {
                         (Cell::Num(i as f64), v)
                     }
                 } else if dataset {
-                    let base_col = 0;
-                    let val_col = s.ordinal + 1;
-                    let (dx, dy) = if horizontal {
-                        (val_col, base_col)
+                    // With a category axis its column is the first and each series takes the
+                    // next; without one each series takes the next two.
+                    let (dx, dy) = if xk == Kind::Ordinal || yk == Kind::Ordinal {
+                        let (base_col, val_col) = (0, s.ordinal + 1);
+                        if horizontal {
+                            (val_col, base_col)
+                        } else {
+                            (base_col, val_col)
+                        }
                     } else {
-                        (base_col, val_col)
+                        (2 * s.ordinal, 2 * s.ordinal + 1)
                     };
                     let dx = enc_x.unwrap_or(dx);
                     let dy = enc_y.unwrap_or(dy);
@@ -892,12 +930,15 @@ impl<'o> Grids<'o> {
                     let (mut w, mut h) = (0.0f32, 0.0f32);
                     for l in &axis.labels {
                         let (lw, lh) = ctx.text_size(&l.text, &st);
-                        w = w.max(if own_font {
+                        let lw = if own_font {
                             lw
                         } else {
                             super::sans::width(&l.text, st.size)
-                        });
-                        h = h.max(lh);
+                        };
+                        // `rotateTextRect`: the turned label's upright size.
+                        let (sin, cos) = (l.rotation.sin().abs(), l.rotation.cos().abs());
+                        w = w.max(lw * cos + lh * sin);
+                        h = h.max(lw * sin + lh * cos);
                     }
                     let margin =
                         axis.opt.path(&["axisLabel", "margin"]).num().unwrap_or(8.0) as f32;
@@ -1583,6 +1624,7 @@ impl<'o> Grids<'o> {
             return;
         }
         let label = s.opt.get("label");
+        let visual = super::component::VisualMap::of(o, s.index);
         let mut texts: Vec<PlacedText> = Vec::new();
         for (i, p) in m.pts.iter().enumerate() {
             let (b, v) = if m.horizontal {
@@ -1623,6 +1665,10 @@ impl<'o> Grids<'o> {
             } else {
                 s.color.clone()
             };
+            // The visual map colors items before their own styles do.
+            if let Some(c) = visual.as_ref().and_then(|vm| vm.color(&s.data[i].cells)) {
+                fill = Fill::Solid(c);
+            }
             if let Some(f) = Fill::of(own.get("color")) {
                 fill = f;
             }
@@ -1671,11 +1717,7 @@ impl<'o> Grids<'o> {
                 let rr = super::draw::normalize(r);
                 let (at, al, va) = label_place(rr, pos, dist);
                 let inside = pos.starts_with("inside") || pos == "inside";
-                let color = if inside {
-                    Color::hex(0xffffff)
-                } else {
-                    fill.color()
-                };
+                let color = label_color(label, &fill, inside);
                 let st = TextStyle { color, ..ctx.base }.with(label);
                 texts.push((text, at, al, va, st));
             }
@@ -1882,8 +1924,9 @@ impl<'o> Grids<'o> {
         if show_label {
             let pos = label.get("position").str().unwrap_or("top");
             let dist = label.get("distance").num().unwrap_or(5.0) as f32;
+            let inside = pos.starts_with("inside");
             let st = TextStyle {
-                color: s.color.color(),
+                color: label_color(label, &s.color, inside),
                 ..ctx.base
             }
             .with(label);
@@ -1983,30 +2026,59 @@ fn make_labels(ctx: &mut Ctx<'_, '_>, axis: &mut Axis<'_>) {
     if !label_opt.get("show").bool().unwrap_or(true) {
         return;
     }
-    for (t, off) in ticks {
+    // `buildAxisLabel`: a label turns `rotate` degrees on screen, aligned for the turn
+    // unless the options align it.
+    let rotation = (label_opt.get("rotate").num().unwrap_or(0.0) as f32).to_radians();
+    let axis_rotation = if axis.horizontal() { 0.0 } else { FRAC_PI_2 };
+    let (_, align, valign) = inner_text_layout(axis_rotation, rotation, dir);
+    let align = Align::of(label_opt.get("align")).unwrap_or(align);
+    let valign = VAlign::of(label_opt.get("verticalAlign"))
+        .or_else(|| VAlign::of(label_opt.get("baseline")))
+        .unwrap_or(valign);
+    let ends = [
+        (
+            Align::of(label_opt.get("alignMinLabel")).unwrap_or(align),
+            VAlign::of(label_opt.get("verticalAlignMinLabel")).unwrap_or(valign),
+        ),
+        (
+            Align::of(label_opt.get("alignMaxLabel")).unwrap_or(align),
+            VAlign::of(label_opt.get("verticalAlignMaxLabel")).unwrap_or(valign),
+        ),
+    ];
+    let count = ticks.len();
+    for (i, (t, off)) in ticks.into_iter().enumerate() {
         let raw = axis.scale.label(t);
         let text = format_label(formatter, &raw, t, axis);
         let (w, h) = ctx.text_size(&text, &st);
         let pos = axis.tick_px(t);
-        let rect = if axis.horizontal() {
-            let y = axis.label_at + dir * margin;
-            let top = if dir > 0.0 { y } else { y - h };
-            Rect::new(pos - w / 2.0, top, w, h)
+        let at = if axis.horizontal() {
+            (pos, axis.label_at + dir * margin)
         } else {
-            let x = axis.label_at + dir * margin;
-            let left = if dir > 0.0 { x } else { x - w };
-            Rect::new(left, pos - h / 2.0, w, h)
+            (axis.label_at + dir * margin, pos)
+        };
+        let (align, valign) = match i {
+            0 => ends[0],
+            i if i + 1 == count => ends[1],
+            _ => (align, valign),
         };
         axis.labels.push(Label {
             tick: t,
             text,
-            rect,
+            rect: turned_box(at, w, h, align, valign, rotation),
+            at,
+            align,
+            valign,
+            rotation,
+            size: (w, h),
             shown: true,
             off_interval: off,
         });
     }
     // Ends: off-interval category labels hide; otherwise the outermost label hides when it
-    // overlaps its neighbor.
+    // overlaps its neighbor. A category axis with `interval: 0` shows every label.
+    if axis.scale.kind == Kind::Ordinal && label_opt.get("interval").num() == Some(0.0) {
+        return;
+    }
     let n = axis.labels.len();
     for (opt_key, outer, inner) in [
         ("showMinLabel", 0usize, 1usize),
@@ -2024,13 +2096,7 @@ fn make_labels(ctx: &mut Ctx<'_, '_>, axis: &mut Axis<'_>) {
             axis.labels[outer].shown = false;
             continue;
         }
-        let (a, b) = (axis.labels[outer].rect, axis.labels[inner].rect);
-        let t = 0.1;
-        let overlap = a.x < b.right() - t
-            && b.x < a.right() - t
-            && a.y < b.bottom() - t
-            && b.y < a.bottom() - t;
-        if overlap {
+        if axis.labels[outer].intersects(&axis.labels[inner], 0.1) {
             if o.bool() == Some(true) {
                 axis.labels[inner].shown = false;
             } else {
@@ -2373,14 +2439,7 @@ fn paint_axis(ctx: &mut Ctx<'_, '_>, axis: &Axis<'_>, base: &TextStyle) {
     }
     let st = axis.label_style(base);
     for l in axis.labels.iter().filter(|l| l.shown) {
-        let r = l.rect;
-        ctx.text(
-            &l.text,
-            (r.x + r.w / 2.0, r.y),
-            Align::Center,
-            VAlign::Top,
-            &st,
-        );
+        ctx.text_turned(&l.text, l.at, l.align, l.valign, &st, l.rotation);
     }
     if let Some((text, at, al, va, st, _)) = name_layout(ctx, axis) {
         ctx.text(&text, at, al, va, &st);
@@ -2597,7 +2656,22 @@ pub(crate) fn series_label(label: &Value, s: &Series<'_>, i: usize, value: Optio
             }
             out
         }
-        None => value_text,
+        // `getDefaultLabel`: the columns `encode.label` names, else the value.
+        None => {
+            let dims = s.encode_all("label");
+            if dims.is_empty() {
+                return value_text;
+            }
+            let texts: Vec<String> = dims
+                .iter()
+                .map(|&k| match d.cells.get(k) {
+                    Some(Cell::Num(n)) => crate::json::js_number(*n),
+                    Some(Cell::Str(s)) => s.clone(),
+                    _ => String::new(),
+                })
+                .collect();
+            texts.join(" ")
+        }
     }
 }
 
