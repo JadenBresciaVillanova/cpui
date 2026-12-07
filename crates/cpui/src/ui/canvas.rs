@@ -159,6 +159,8 @@ pub struct CustomArea {
     keys: KeySet,
     /// Takes text through the keyboard and the input method while it has focus.
     ime: bool,
+    /// Redraws on every pointer move over it.
+    pointer_moves: bool,
     radius: f32,
 }
 
@@ -173,6 +175,7 @@ impl CustomArea {
             focusable: false,
             keys: KeySet::of(&[]),
             ime: false,
+            pointer_moves: false,
             radius: 0.0,
         }
     }
@@ -206,6 +209,22 @@ impl Element<'_, '_, CustomArea> {
     /// ```
     pub fn revision(mut self, revision: u64) -> Self {
         self.spec().revision = Some(revision);
+        self
+    }
+
+    /// Runs [`App::ui`](crate::App::ui) on every pointer move over the area, not only when the
+    /// hovered widget changes: for content that follows the pointer, such as a chart's tooltip.
+    /// [`Ui::input`] has the position.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.custom_area(0, 200, 100).pointer_moves();
+    /// # });
+    /// ```
+    pub fn pointer_moves(mut self) -> Self {
+        self.spec().pointer_moves = true;
         self
     }
 
@@ -319,6 +338,9 @@ impl Widget for CustomArea {
             let size = ui.ctx.full_rect_of(id).map_or((0.0, 0.0), |r| (r.w, r.h));
             let caret = Rect::new(0.0, 0.0, size.0, size.1);
             ui.ctx.ime = Some(ImeTarget { id, node, caret });
+        }
+        if self.pointer_moves {
+            ui.ctx.move_tracking.push(id);
         }
         if self.opaque {
             ui.ctx.opaque.push(node);

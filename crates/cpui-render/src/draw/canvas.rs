@@ -3,15 +3,18 @@
 //! [`Canvas`] works in physical pixels; [`Stroke`] coordinates are logical pixels.
 
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
+use std::sync::{Mutex, TryLockError};
 
 use crate::geometry::pixel;
 use crate::parallel;
 use crate::text::glyphs::GlyphFormat;
 
+mod fill;
 mod layer;
 mod wall;
 mod wide;
 
+pub(crate) use fill::{Edge, FillPaint};
 pub(crate) use wall::{Tinted, Wall};
 
 /// A rectangle in physical pixels, half-open.
@@ -94,6 +97,9 @@ pub(crate) struct Canvas<'a> {
     pub(crate) top: usize,
     /// Maximum threads; 1 disables parallelism.
     pub(crate) threads: usize,
+    /// Maximum threads for drawing that costs much more than its area, such as many strokes,
+    /// which judges its own work; 1 disables parallelism. `threads` is chosen by area.
+    pub(crate) helpers: usize,
 }
 
 impl<'a> Canvas<'a> {
@@ -107,6 +113,7 @@ impl<'a> Canvas<'a> {
             region,
             top: 0,
             threads: 1,
+            helpers: 1,
         }
     }
 
@@ -183,6 +190,7 @@ impl<'a> Canvas<'a> {
             region: shape.region.intersect(lines),
             top,
             threads: 1,
+            helpers: 1,
         }
     }
 
@@ -388,10 +396,17 @@ pub(crate) fn stroke_area(shapes: &[Stroke], width: f32, scale: f32) -> Option<I
 }
 
 /// A shape with precomputed data, avoiding per-pixel trigonometry.
+#[derive(Clone, Copy)]
 struct Prepared {
     shape: Stroke,
     /// Arc ends relative to the center, in logical pixels; unused otherwise.
     ends: [(f32, f32); 2],
+    /// A line's direction `(x1 - x0, y1 - y0)` and squared length, in logical pixels; unused
+    /// otherwise.
+    line: (f32, f32, f32),
+    /// A line in physical pixels for finding its spans: start, width and the reciprocal of its
+    /// height, 0 when nearly flat; unused otherwise.
+    rows: (f32, f32, f32, f32),
     /// Coverage is 0 outside it.
     area: IRect,
 }
@@ -402,9 +417,27 @@ impl Prepared {
             Stroke::Arc(_, _, r, from, to) => [from, to].map(|a| (r * a.cos(), r * a.sin())),
             _ => [(0.0, 0.0); 2],
         };
+        let line = match shape {
+            Stroke::Line(x0, y0, x1, y1) => {
+                let (dx, dy) = (x1 - x0, y1 - y0);
+                (dx, dy, dx * dx + dy * dy)
+            }
+            _ => (0.0, 0.0, 0.0),
+        };
+        let rows = match shape {
+            Stroke::Line(x0, y0, x1, y1) => {
+                let (ax, ay, bx, by) = (x0 * scale, y0 * scale, x1 * scale, y1 * scale);
+                let dy = by - ay;
+                let flat = dy.abs() < 1e-3;
+                (ax, ay, bx - ax, if flat { 0.0 } else { 1.0 / dy })
+            }
+            _ => (0.0, 0.0, 0.0, 0.0),
+        };
         Prepared {
             shape,
             ends,
+            line,
+            rows,
             area: shape.pixel_area(half, scale),
         }
     }
@@ -424,17 +457,18 @@ impl Prepared {
             }
         };
         match self.shape {
-            Stroke::Line(x0, y0, x1, y1) => {
-                let (ax, ay, bx, by) = (x0 * scale, y0 * scale, x1 * scale, y1 * scale);
-                let dy = by - ay;
-                let (lo, hi) = if dy.abs() < 1e-3 {
+            Stroke::Line(..) => {
+                // The part of the line within `reach` of the row, widened by `reach`. Rounding
+                // is far smaller than the pixel of margin in `reach`.
+                let (ax, ay, w, inv) = self.rows;
+                let (lo, hi) = if inv == 0.0 {
                     (0.0, 1.0)
                 } else {
-                    let (t0, t1) = ((yc - reach - ay) / dy, (yc + reach - ay) / dy);
+                    let (t0, t1) = ((yc - reach - ay) * inv, (yc + reach - ay) * inv);
                     (t0.min(t1).max(0.0), t0.max(t1).min(1.0))
                 };
                 if lo <= hi {
-                    let (xa, xb) = (ax + (bx - ax) * lo, ax + (bx - ax) * hi);
+                    let (xa, xb) = (ax + w * lo, ax + w * hi);
                     push(xa.min(xb) - reach, xa.max(xb) + reach);
                 }
             }
@@ -459,18 +493,27 @@ impl Prepared {
         }
     }
 
+    /// The offset from the nearest point of the line starting at `(x0, y0)` to `(px, py)`, in
+    /// logical pixels.
+    #[inline]
+    fn line_offset(&self, x0: f32, y0: f32, px: f32, py: f32) -> (f32, f32) {
+        let (dx, dy, len2) = self.line;
+        let t = if len2 > 0.0 {
+            (((px - x0) * dx + (py - y0) * dy) / len2).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        (px - x0 - t * dx, py - y0 - t * dy)
+    }
+
     /// Distance to the centerline in logical pixels.
     fn distance(&self, px: f32, py: f32) -> f32 {
         match self.shape {
-            Stroke::Line(x0, y0, x1, y1) => {
-                let (dx, dy) = (x1 - x0, y1 - y0);
-                let len2 = dx * dx + dy * dy;
-                let t = if len2 > 0.0 {
-                    (((px - x0) * dx + (py - y0) * dy) / len2).clamp(0.0, 1.0)
-                } else {
-                    0.0
-                };
-                (px - x0 - t * dx).hypot(py - y0 - t * dy)
+            // No need for the slower `hypot`: squares overflow only far from the line, where
+            // coverage is 0 either way.
+            Stroke::Line(x0, y0, ..) => {
+                let (ex, ey) = self.line_offset(x0, y0, px, py);
+                (ex * ex + ey * ey).sqrt()
             }
             Stroke::Circle(cx, cy, r) => ((px - cx).hypot(py - cy) - r).abs(),
             Stroke::Arc(cx, cy, r, from, to) => {
@@ -488,20 +531,57 @@ impl Prepared {
             }
         }
     }
+
+    /// Coverage (0–255) of the pixel centered on `(px, py)`, in logical pixels: the same as
+    /// [`coverage`] of [`Self::distance`]. A line skips the square root where its squared
+    /// distance is beyond `far2`, where coverage is certainly 0.
+    #[inline]
+    fn coverage(&self, px: f32, py: f32, half: f32, scale: f32, far2: f32) -> u32 {
+        let d = match self.shape {
+            Stroke::Line(x0, y0, ..) => {
+                let (ex, ey) = self.line_offset(x0, y0, px, py);
+                let d2 = ex * ex + ey * ey;
+                if d2 > far2 {
+                    return 0;
+                }
+                d2.sqrt()
+            }
+            _ => self.distance(px, py),
+        };
+        coverage(d, half, scale)
+    }
 }
+
+/// Coverage (0–255) at `d` logical pixels from a centerline, for a pen `half` physical pixels
+/// wide on each side. Never increases with `d`, so the nearest shape gives a pixel's coverage.
+#[inline]
+fn coverage(d: f32, half: f32, scale: f32) -> u32 {
+    ((half + 0.5 - d * scale).clamp(0.0, 1.0) * 255.0) as u32
+}
+
+/// Spans of a row up to which they are sorted and merged; past it, the row is read from its
+/// leftmost to its rightmost covered pixel.
+const FEW_SPANS: usize = 16;
 
 /// Row-by-row coverage of a set of stroked shapes.
 ///
-/// A pixel measures only shapes whose area contains it, with the same result as measuring all.
+/// Rows are swept top to bottom: shapes join when the sweep reaches the first row of their area
+/// and leave after its last, so a row looks only at shapes that reach it. Each shape measures
+/// only the pixels of its own spans and a pixel keeps its highest coverage, which is the
+/// coverage of its nearest shape: the same result as measuring every shape at every pixel.
+///
+/// Bands of rows can be drawn in parallel, each with its own [`RowState`].
 pub(crate) struct StrokeRaster<'b> {
+    /// In order of the first row of their area, so that a sweep reads them in order.
     shapes: &'b [Prepared],
-    /// Indices of the shapes on the current row.
-    active: &'b mut Vec<usize>,
-    /// Half-open pixel spans of the current row.
-    spans: &'b mut Vec<(i32, i32)>,
+    /// Row states for the threads drawing at once.
+    states: &'b [Mutex<RowState>],
     /// Half the pen width in physical pixels.
     half: f32,
     scale: f32,
+    /// Squared logical distance from a line past which its coverage is 0, with a margin for
+    /// rounding.
+    far2: f32,
     /// Where any shape may have coverage, in physical pixels: [`stroke_area`].
     pub area: IRect,
 }
@@ -509,9 +589,23 @@ pub(crate) struct StrokeRaster<'b> {
 /// Stroke buffers reused across calls.
 #[derive(Default)]
 pub(crate) struct RasterBuffers {
+    /// In the order given.
+    prepared: Vec<Prepared>,
+    /// In order of first row.
     shapes: Vec<Prepared>,
-    active: Vec<usize>,
-    spans: Vec<(i32, i32)>,
+    /// Counts of shapes by first row, then where each row's shapes go in `shapes`.
+    starts: Vec<usize>,
+    /// One per thread that may draw a band of the same stroke at once.
+    states: Vec<Mutex<RowState>>,
+}
+
+impl RasterBuffers {
+    /// Keeps a row state for each of `threads`, so that bands drawn at once don't allocate.
+    pub(crate) fn reserve_states(&mut self, threads: usize) {
+        while self.states.len() < threads.max(1) {
+            self.states.push(Mutex::default());
+        }
+    }
 }
 
 /// Buffers owned by the renderer, so drawing stops allocating once they have grown.
@@ -521,7 +615,38 @@ pub(crate) struct Scratch {
     pub(crate) points: Vec<(f32, f32)>,
     /// Coverage of one polygon row.
     pub(crate) cover: Vec<f32>,
+    /// Edges of a filled path.
+    pub(crate) edges: Vec<Edge>,
+    /// Line segments of an outlined path.
+    pub(crate) lines: Vec<Stroke>,
     pub(crate) raster: RasterBuffers,
+}
+
+/// One sweep through the rows of a stroke.
+#[derive(Default)]
+pub(crate) struct RowState {
+    /// Shapes whose area includes the current row.
+    active: Vec<usize>,
+    /// The next shape to join.
+    next: usize,
+    /// The last row drawn: rows go down.
+    y: i32,
+    /// Highest coverage so far of each pixel of the current row, from its left edge. All 0
+    /// between rows.
+    cover: Vec<u8>,
+    /// Spans of the current row.
+    spans: Vec<(i32, i32)>,
+}
+
+impl RowState {
+    /// Starts a sweep from the top.
+    fn begin(&mut self) {
+        self.active.clear();
+        self.next = 0;
+        self.y = i32::MIN;
+        // Normally 0 already; a panic during a row could have left coverage behind.
+        self.cover.fill(0);
+    }
 }
 
 impl<'b> StrokeRaster<'b> {
@@ -532,92 +657,201 @@ impl<'b> StrokeRaster<'b> {
         scale: f32,
         buffers: &'b mut RasterBuffers,
     ) -> Option<Self> {
-        let area = stroke_area(shapes, width, scale)?;
         let half = width * scale / 2.0;
+        buffers.reserve_states(1);
         let RasterBuffers {
-            shapes: prepared,
-            active,
-            spans,
+            prepared,
+            shapes: sorted,
+            starts,
+            states,
         } = buffers;
         prepared.clear();
         prepared.extend(shapes.iter().map(|&s| Prepared::new(s, half, scale)));
+        // The same as `stroke_area`, without measuring the shapes again.
+        let area = prepared.iter().map(|p| p.area).reduce(|a, b| IRect {
+            x0: a.x0.min(b.x0),
+            y0: a.y0.min(b.y0),
+            x1: a.x1.max(b.x1),
+            y1: a.y1.max(b.y1),
+        })?;
+
+        // Order the shapes by first row: counting them per row when the rows are few enough to
+        // count, else sorting.
+        sorted.clear();
+        let rows = area.height();
+        let first = |p: &Prepared| ((p.area.y0 - area.y0).max(0) as usize).min(rows);
+        if rows <= prepared.len().saturating_mul(4).saturating_add(4096) {
+            starts.clear();
+            starts.resize(rows + 2, 0);
+            for p in prepared.iter() {
+                starts[first(p) + 1] += 1;
+            }
+            for r in 1..starts.len() {
+                starts[r] += starts[r - 1];
+            }
+            sorted.resize(prepared.len(), prepared[0]);
+            for p in prepared.iter() {
+                let slot = &mut starts[first(p)];
+                sorted[*slot] = *p;
+                *slot += 1;
+            }
+        } else {
+            sorted.extend_from_slice(prepared);
+            sorted.sort_unstable_by_key(|p| p.area.y0);
+        }
+
+        let far = (half + 0.5) / scale * 1.001;
         Some(StrokeRaster {
-            shapes: prepared,
-            active,
-            spans,
+            shapes: sorted,
+            states,
             half,
             scale,
+            far2: far * far,
             area,
         })
     }
 
-    /// Calls `put` for each pixel of `x0..x1` in row `y` with coverage (0–255) above 0.
-    fn row(&mut self, y: i32, (x0, x1): (i32, i32), mut put: impl FnMut(i32, u32)) {
-        let StrokeRaster {
-            shapes,
-            active,
-            spans,
-            half,
-            scale,
-            ..
-        } = self;
-        let (half, scale) = (*half, *scale);
-        active.clear();
-        active.extend((0..shapes.len()).filter(|&i| {
-            let a = shapes[i].area;
-            a.y0 <= y && y < a.y1 && a.x0 < x1 && x0 < a.x1
-        }));
-        // Merge touching spans so each pixel is computed once.
-        spans.clear();
-        for &i in active.iter() {
-            shapes[i].row_spans(y, half, scale, spans);
-        }
-        spans.retain_mut(|s| {
-            *s = (s.0.max(x0), s.1.min(x1));
-            s.0 < s.1
+    /// About the work of drawing the rows of `v`, in blended pixels, for [`parallel::bands`].
+    fn work(&self, v: IRect) -> usize {
+        // Pixels near a line or circle on each row it crosses: about the pen and its fringe on
+        // either side; an arc measures its whole area.
+        let reach = 2 * (self.half.max(0.0) as usize + 2);
+        let measured = self.shapes.iter().map(|p| {
+            let a = p.area.intersect(v);
+            match p.shape {
+                _ if a.is_empty() => 0,
+                Stroke::Arc(..) => a.pixels(),
+                _ => (a.width() + a.height()).saturating_mul(reach),
+            }
         });
-        spans.sort_unstable();
-        let mut merged = 0;
-        for k in 0..spans.len() {
-            if merged > 0 && spans[k].0 <= spans[merged - 1].1 {
-                spans[merged - 1].1 = spans[merged - 1].1.max(spans[k].1);
-            } else {
-                spans[merged] = spans[k];
-                merged += 1;
+        // Measuring a pixel costs about as much as blending one.
+        measured.fold(0, usize::saturating_add).saturating_mul(2 * BLEND_COST)
+    }
+
+    /// Calls `f` with a row state no other thread is using.
+    fn with_state<R>(&self, f: impl FnOnce(&mut RowState) -> R) -> R {
+        for state in self.states {
+            match state.try_lock() {
+                Ok(mut state) => return f(&mut state),
+                // Scratch only: `begin` resets it.
+                Err(TryLockError::Poisoned(state)) => return f(&mut state.into_inner()),
+                Err(TryLockError::WouldBlock) => {}
             }
         }
-        spans.truncate(merged);
+        f(&mut RowState::default())
+    }
+
+    /// Calls `put` for each pixel of `x0..x1` in row `y` with coverage (0–255) above 0, left to
+    /// right. Rows of one sweep of `state` must go down.
+    fn row(
+        &self,
+        state: &mut RowState,
+        y: i32,
+        (x0, x1): (i32, i32),
+        mut put: impl FnMut(i32, u32),
+    ) {
+        let (shapes, half, scale, far2) = (self.shapes, self.half, self.scale, self.far2);
+        let RowState {
+            active,
+            next,
+            y: last,
+            cover,
+            spans,
+        } = state;
+        debug_assert!(y > *last, "rows of a sweep go down");
+        *last = y;
+        // Shapes reaching this row join; those that ended leave.
+        while let Some(shape) = shapes.get(*next) {
+            if shape.area.y0 > y {
+                break;
+            }
+            if y < shape.area.y1 {
+                active.push(*next);
+            }
+            *next += 1;
+        }
+        active.retain(|&i| y < shapes[i].area.y1);
+        if x0 >= x1 {
+            return;
+        }
+
+        let width = (x1 - x0) as usize;
+        if cover.len() < width {
+            cover.resize(width, 0);
+        }
         let py = (y as f32 + 0.5) / scale;
-
-        for &(lo, hi) in spans.iter() {
-            for x in lo..hi {
-                let px = (x as f32 + 0.5) / scale;
-                let d = active
-                    .iter()
-                    .map(|&i| &shapes[i])
-                    .filter(|s| s.area.x0 <= x && x < s.area.x1)
-                    .map(|s| s.distance(px, py))
-                    .fold(f32::MAX, f32::min);
-                let cov = ((half + 0.5 - d * scale).clamp(0.0, 1.0) * 255.0) as u32;
-
-                if cov > 0 {
-                    put(x, cov);
+        spans.clear();
+        let (mut left, mut right) = (x1, x0);
+        for &i in active.iter() {
+            let shape = &shapes[i];
+            if shape.area.x1 <= x0 || x1 <= shape.area.x0 {
+                continue;
+            }
+            let from = spans.len();
+            shape.row_spans(y, half, scale, spans);
+            for span in &mut spans[from..] {
+                let (a, b) = (span.0.max(x0), span.1.min(x1));
+                *span = (a, b);
+                if a >= b {
+                    continue;
                 }
+                (left, right) = (left.min(a), right.max(b));
+                let cells = &mut cover[(a - x0) as usize..(b - x0) as usize];
+                for (x, cell) in (a..b).zip(cells) {
+                    // Already fully covered: a nearer shape can't add more.
+                    if *cell == 255 {
+                        continue;
+                    }
+                    let px = (x as f32 + 0.5) / scale;
+                    // At most 255.
+                    let c = shape.coverage(px, py, half, scale, far2) as u8;
+                    *cell = (*cell).max(c);
+                }
+            }
+        }
+
+        // Each covered pixel once, clearing `cover` for the next row.
+        let mut emit = |a: i32, b: i32| {
+            let cells = &mut cover[(a - x0) as usize..(b - x0) as usize];
+            for (x, cell) in (a..b).zip(cells) {
+                if *cell > 0 {
+                    put(x, u32::from(*cell));
+                    *cell = 0;
+                }
+            }
+        };
+        if spans.len() > FEW_SPANS {
+            if left < right {
+                emit(left, right);
+            }
+            return;
+        }
+        spans.retain(|s| s.0 < s.1);
+        spans.sort_unstable();
+        let mut end = i32::MIN;
+        for &(a, b) in spans.iter() {
+            let a = a.max(end);
+            if a < b {
+                emit(a, b);
+                end = b;
             }
         }
     }
 
     /// Coverage mask of [`Self::area`], one byte per pixel in rows.
-    pub(crate) fn mask(mut self) -> Box<[u8]> {
+    pub(crate) fn mask(self) -> Box<[u8]> {
         let area = self.area;
         let w = area.width();
         let mut data = vec![0u8; w * area.height()];
-        for (r, y) in (area.y0..area.y1).enumerate() {
-            let row = &mut data[r * w..(r + 1) * w];
-            self.row(y, (area.x0, area.x1), |x, cov| {
-                row[(x - area.x0) as usize] = cov as u8;
-            });
-        }
+        self.with_state(|state| {
+            state.begin();
+            for (r, y) in (area.y0..area.y1).enumerate() {
+                let row = &mut data[r * w..(r + 1) * w];
+                self.row(state, y, (area.x0, area.x1), |x, cov| {
+                    row[(x - area.x0) as usize] = cov as u8;
+                });
+            }
+        });
         data.into_boxed_slice()
     }
 }
@@ -893,6 +1127,7 @@ impl Canvas<'_> {
     /// Strokes `shapes`; coordinates and `width` are logical pixels.
     ///
     /// Each pixel blends once, by its nearest shape, so translucent crossings do not darken.
+    /// Large sets draw in bands of rows on several threads.
     pub(crate) fn stroke(
         &mut self,
         shapes: &[Stroke],
@@ -902,20 +1137,36 @@ impl Canvas<'_> {
         clip: IRect,
         buffers: &mut RasterBuffers,
     ) {
-        let Some(mut raster) = StrokeRaster::new(shapes, width, scale, buffers) else {
+        buffers.reserve_states(self.helpers);
+        let Some(raster) = StrokeRaster::new(shapes, width, scale, buffers) else {
             return;
         };
         let Some(v) = self.visible(raster.area, clip) else {
             return;
         };
-
-        for y in v.y0..v.y1 {
-            let row = self.row(y, v);
-            raster.row(y, (v.x0, v.x1), |x, cov| {
-                let p = &mut row[(x - v.x0) as usize];
-                *p = blend(*p, color, cov);
-            });
-        }
+        let (stride, threads, shape) = (self.stride, self.helpers, self.shape());
+        let work = raster.work(v);
+        parallel::bands(
+            self.lines(v.y0, v.y1),
+            stride,
+            threads,
+            work,
+            |first, band| {
+                let rows = band.len().div_ceil(stride.max(1)) as i32;
+                let top = v.y0 + first as i32;
+                let mut band = Canvas::band(band, top as usize, shape);
+                raster.with_state(|state| {
+                    state.begin();
+                    for y in top..(top + rows).min(v.y1) {
+                        let row = band.row(y, v);
+                        raster.row(state, y, (v.x0, v.x1), |x, cov| {
+                            let p = &mut row[(x - v.x0) as usize];
+                            *p = blend(*p, color, cov);
+                        });
+                    }
+                });
+            },
+        );
     }
 
     /// Draws an 8-bit coverage mask the size of `area` in `color`, without remapping coverage.

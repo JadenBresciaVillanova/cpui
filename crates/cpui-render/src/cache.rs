@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 use std::hash::{BuildHasherDefault, Hash, Hasher};
 
-use crate::draw::canvas::{IRect, RasterBuffers, Stroke, StrokeRaster, stroke_area};
+use crate::draw::canvas::{IRect, RasterBuffers, Stroke, StrokeRaster};
 
 /// `FxHash`, for small internal keys that need no collision resistance.
 #[derive(Default, Clone, Copy)]
@@ -190,15 +190,16 @@ impl StrokeCache {
     }
 
     /// Returns the mask of `shapes` at pen `width` and its canvas position in physical pixels.
+    /// `area` is their [`stroke_area`](crate::draw::canvas::stroke_area).
     ///
-    /// `None` (stroke directly) if `shapes` is empty or too large for `STROKE_CACHE_MAX_PIXELS`.
+    /// `None` (stroke directly) if `area` is larger than `STROKE_CACHE_MAX_PIXELS`.
     pub(crate) fn get(
         &mut self,
         shapes: &[Stroke],
+        area: IRect,
         width: f32,
         scale: f32,
     ) -> Option<(IRect, &[u8])> {
-        let area = stroke_area(shapes, width, scale)?;
         if area.pixels() > STROKE_CACHE_MAX_PIXELS {
             return None;
         }

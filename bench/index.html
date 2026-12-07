@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CPUI vs shadcn-svelte vs ECharts</title>
+<style>
+body { font: 14px/1.5 system-ui, sans-serif; margin: 32px; color: #18181b; max-width: 980px; }
+h1 { font-size: 22px; margin: 0 0 4px; }
+p { color: #52525b; margin: 0 0 20px; }
+table { border-collapse: collapse; margin-bottom: 28px; }
+th, td { text-align: left; padding: 6px 14px 6px 0; border-bottom: 1px solid #e4e4e7; }
+th { font-weight: 600; }
+a { color: #2563eb; text-decoration: none; margin-right: 10px; }
+a:hover { text-decoration: underline; }
+code { background: #f4f4f5; padding: 1px 5px; border-radius: 4px; }
+</style>
+</head>
+<body>
+<h1>CPUI vs shadcn-svelte vs ECharts</h1>
+<p><a href="compare.html"><b>Side by side →</b></a> every framework next to each other, with live numbers. Here CPUI is its WebAssembly build; <code>npm run compare</code> puts the native desktop app next to the Svelte pages instead.</p>
+<p>Or open any scene by hand. The box at the bottom right shows load time, frame rate and updates per second.
+The automated benchmark is <code>npm run bench</code>; its results are in <a href="../results/report.html">the report</a>.</p>
+<div id="scenes"></div>
+<script type="module" src="/src/launcher.js"></script>
+</body>
+</html>

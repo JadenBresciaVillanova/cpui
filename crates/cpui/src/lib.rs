@@ -145,9 +145,9 @@ pub use app::run_in_background;
 pub use app::{App, AppControl, Appearance, Error, Options, TextScale, Waker, run};
 pub use context::{Context, FrameOutput};
 pub use cpui_render::{
-    Color, Covered, Direction as TextDirection, Font, FontError, FontKind, FontSet, FontSpec,
-    FontStack, FontSystem, FontWeight, FontWeights, Frame, GenericFamily, Metrics, Rect, Snapshot,
-    Stroke, SubpixelOrder, TextAntialias, TextCluster,
+    Color, Covered, Direction as TextDirection, FillRule, Font, FontError, FontKind, FontSet,
+    FontSpec, FontStack, FontSystem, FontWeight, FontWeights, Frame, GenericFamily, Metrics, Paint,
+    Path, Rect, Snapshot, Stroke, SubpixelOrder, TextAntialias, TextCluster,
 };
 pub use date::Date;
 pub use file_dialog::{FileDialog, FileDialogKind, FileFilter};

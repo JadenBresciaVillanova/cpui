@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Side by side · CPUI vs shadcn-svelte vs ECharts</title>
+<style>
+:root {
+  --surface-0: #f4f4f5; --surface-1: #ffffff; --border: #e4e4e7;
+  --text-primary: #18181b; --text-secondary: #52525b; --text-tertiary: #8a8a8a;
+  --series-1: #257de0; --series-2: #f47230; --series-3: #00b894; --accent: #18181b;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--surface-0); color: var(--text-primary); font: 14px/1.45 Inter, system-ui, -apple-system, "Segoe UI", sans-serif; }
+header.top { position: sticky; top: 0; z-index: 5; background: var(--surface-1); border-bottom: 1px solid var(--border); padding: 12px 20px; display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; }
+header.top h1 { font-size: 16px; margin: 0 8px 0 0; }
+.tabs, .group { display: flex; gap: 4px; align-items: center; }
+.tabs button, .group button, select { font: inherit; border: 1px solid var(--border); background: var(--surface-1); color: var(--text-primary); border-radius: 7px; padding: 5px 11px; cursor: pointer; }
+.tabs button[aria-pressed="true"], .group button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+.group .label { color: var(--text-secondary); margin-right: 4px; }
+.note { padding: 10px 20px 0; color: var(--text-secondary); font-size: 13px; }
+.panes { display: grid; gap: 14px; padding: 12px 20px 20px; }
+.pane { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; min-width: 0; }
+.pane-head { padding: 10px 14px 8px; border-bottom: 1px solid var(--border); }
+.pane-head .name { display: flex; align-items: center; gap: 8px; font-weight: 650; }
+.pane-head .built { color: var(--text-secondary); font-size: 12.5px; margin-top: 2px; }
+.dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+.frame { position: relative; overflow: hidden; background: #fff; }
+.frame iframe { position: absolute; left: 0; top: 0; width: 1280px; height: 800px; border: 0; transform-origin: 0 0; }
+.stats { display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px solid var(--border); }
+.stat { padding: 8px 14px; border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+.stat:nth-child(3n) { border-right: 0; }
+.stat .k { color: var(--text-secondary); font-size: 11.5px; }
+.stat .v { font-size: 17px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.turns { margin: 0 20px 24px; background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 12px 16px; }
+.turns h2 { font-size: 14px; margin: 0 0 6px; }
+.turns table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+.turns th, .turns td { text-align: right; padding: 5px 10px; border-bottom: 1px solid var(--border); }
+.turns th:first-child, .turns td:first-child { text-align: left; }
+.turns th { color: var(--text-secondary); font-weight: 600; }
+.status { color: var(--text-secondary); font-size: 13px; }
+</style>
+</head>
+<body>
+<header class="top">
+  <h1>Side by side</h1>
+  <div class="tabs" id="scenes"></div>
+  <div class="group"><span class="label">Size</span><select id="size"></select></div>
+  <div class="group" id="mode"><span class="label">Run</span>
+    <button data-mode="together" aria-pressed="true">Together</button>
+    <button data-mode="turns" aria-pressed="false">One at a time</button>
+  </div>
+  <div class="group" id="actions"></div>
+  <span class="status" id="status"></span>
+</header>
+<p class="note" id="note"></p>
+<section class="panes" id="panes"></section>
+<section class="turns" id="turns" hidden></section>
+<script type="module" src="/src/compare.js"></script>
+</body>
+</html>

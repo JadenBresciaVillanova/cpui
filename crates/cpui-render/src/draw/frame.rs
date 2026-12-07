@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use crate::cache::StrokeCache;
 use crate::draw::canvas::{
-    BLEND_COST, Canvas, Covered, IRect, Scratch, Stroke, Tinted, Wall, stroke_area,
+    BLEND_COST, Canvas, Covered, Edge, FillPaint, IRect, Scratch, Stroke, Tinted, Wall, stroke_area,
 };
 use crate::geometry::{pixel, pixel_round, round_half_up};
 use crate::parallel;
@@ -16,7 +16,8 @@ use crate::text::glyphs::{GlyphCache, GlyphFormat, GlyphKey, RangeLine, Shaped};
 use crate::text::line::{Direction, LineGlyph, ShapedLine, needs_line};
 use crate::text::punctuation::PunctuationContext;
 use crate::text::{FontStyle, Metrics};
-use crate::{Color, Font, FontKind, Rect, TextAntialias};
+use crate::path::stop_color;
+use crate::{Color, FillRule, Font, FontKind, Paint, Path, Rect, TextAntialias};
 
 mod cells;
 mod effects;
@@ -574,9 +575,12 @@ impl Frame<'_> {
         }
 
         let clip = clip.intersect(self.limit).to_pixels_outer(self.scale);
-        let bounds = stroke_area(shapes, width, self.scale).map_or(clip, |a| a.intersect(clip));
-        self.settle(bounds);
-        match self.strokes.get(shapes, width, self.scale) {
+        let area = stroke_area(shapes, width, self.scale);
+        self.settle(area.map_or(clip, |a| a.intersect(clip)));
+        let Some(area) = area else {
+            return;
+        };
+        match self.strokes.get(shapes, area, width, self.scale) {
             // Stroke coverage is linear: no text gamma.
             Some((area, mask)) => self.canvas.coverage(area, mask, color.argb(), clip),
             None => {
@@ -614,6 +618,102 @@ impl Frame<'_> {
         scaled.clear();
         scaled.extend(points.iter().map(|&(x, y)| (x * s, y * s)));
         self.canvas.polygon(scaled, color.argb(), clip, cover);
+    }
+
+    /// Fills `path` (logical pixels) with `paint`, its overlaps counted by `rule`. Any outline
+    /// works: concave, crossing itself, with holes. Edges are antialiased by exact area coverage.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui_render::{Color, FillRule, Paint, Path};
+    /// # cpui_render::doctest::frame(|frame| {
+    /// // An area under a line, fading downward.
+    /// let mut area = Path::new();
+    /// area.move_to(10.0, 80.0).line_to(10.0, 40.0).line_to(50.0, 20.0).line_to(90.0, 50.0)
+    ///     .line_to(90.0, 80.0).close();
+    /// let blue = Color::hex(0x2563eb);
+    /// let paint = Paint::linear((0.0, 20.0), (0.0, 80.0), &[(0.0, blue.alpha(0.5)), (1.0, blue.alpha(0.0))]);
+    /// let clip = frame.bounds();
+    /// frame.fill_path(&area, &paint, FillRule::NonZero, clip);
+    /// # });
+    /// ```
+    pub fn fill_path(&mut self, path: &Path, paint: &Paint, rule: FillRule, clip: Rect) {
+        let s = self.scale;
+        let clip = clip.intersect(self.limit).to_pixels_outer(s);
+        let Some(bounds) = path.bounds() else {
+            return;
+        };
+        let area = bounds.to_pixels_outer(s).intersect(clip);
+        if area.is_empty() {
+            return;
+        }
+        // Colors with this frame's opacity and fade.
+        let mut ramp = [0u32; 256];
+        let solid = match paint {
+            Paint::Solid(color) => {
+                let color = self.faded(*color);
+                if color.a <= 0.0 {
+                    return;
+                }
+                color.argb()
+            }
+            Paint::Linear { stops, .. } | Paint::Radial { stops, .. } => {
+                for (i, c) in ramp.iter_mut().enumerate() {
+                    *c = self.faded(stop_color(stops, i as f32 / 255.0)).argb();
+                }
+                0
+            }
+        };
+        let fill = match paint {
+            Paint::Solid(_) => FillPaint::Solid(solid),
+            Paint::Linear { from, to, .. } => {
+                let (dx, dy) = ((to.0 - from.0) * s, (to.1 - from.1) * s);
+                let len2 = dx * dx + dy * dy;
+                let dir = if len2 > 0.0 { (dx / len2, dy / len2) } else { (0.0, 0.0) };
+                FillPaint::Linear { ramp: &ramp, origin: (from.0 * s, from.1 * s), dir }
+            }
+            Paint::Radial { center, radius, .. } => {
+                let inv_radius = if *radius > 0.0 { 1.0 / (radius * s) } else { 0.0 };
+                FillPaint::Radial { ramp: &ramp, center: (center.0 * s, center.1 * s), inv_radius }
+            }
+        };
+        self.settle(area);
+        let Scratch { points, edges, .. } = &mut *self.scratch;
+        edges.clear();
+        path.flatten_into(s, 0.2, points, &mut |contour, _closed| {
+            let close = (contour[contour.len() - 1], contour[0]);
+            let pairs = contour.windows(2).map(|w| (w[0], w[1]));
+            edges.extend(pairs.chain([close]).filter_map(|(a, b)| Edge::new(a, b)));
+        });
+        self.canvas.fill_edges(edges, rule == FillRule::EvenOdd, &fill, clip);
+    }
+
+    /// Outlines `path` (logical pixels) with lines `width` wide, round at joins and ends, as
+    /// [`Self::stroke`] draws them.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui_render::{Color, Path};
+    /// # cpui_render::doctest::frame(|frame| {
+    /// let mut curve = Path::new();
+    /// curve.move_to(10.0, 60.0).cubic_to(40.0, 0.0, 70.0, 120.0, 100.0, 40.0);
+    /// let clip = frame.bounds();
+    /// frame.stroke_path(&curve, 2.0, Color::hex(0x2563eb), clip);
+    /// # });
+    /// ```
+    pub fn stroke_path(&mut self, path: &Path, width: f32, color: Color, clip: Rect) {
+        let mut lines = std::mem::take(&mut self.scratch.lines);
+        lines.clear();
+        let mut points = Vec::new();
+        path.flatten_into(1.0, 0.2 / self.scale, &mut points, &mut |contour, closed| {
+            let pairs = contour.windows(2).map(|w| (w[0], w[1]));
+            let close = closed.then(|| (contour[contour.len() - 1], contour[0]));
+            lines.extend(pairs.chain(close).map(|(a, b)| Stroke::Line(a.0, a.1, b.0, b.1)));
+        });
+        self.stroke(&lines, width, color, clip);
+        self.scratch.lines = lines;
     }
 
     /// Draws a soft shadow of a rounded rectangle, moved down by `offset` and spread by `blur`

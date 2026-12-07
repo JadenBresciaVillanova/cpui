@@ -140,6 +140,11 @@ pub(super) struct Shared {
     pub(super) proxy: EventLoopProxy<Event>,
     /// Set by `CPUI_TRACE`: log events and frames to stderr to find needless redraws.
     pub(super) trace: bool,
+    /// Set by `CPUI_FRAMES`: report each frame to stderr for measuring, as the browser build
+    /// reports to `cpuiFrames`: `cpui-frame <end, ms since the Unix epoch> <duration ms>
+    /// <drawn 0|1> <damaged area>`.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) frames: bool,
     /// Origin of startup logs.
     pub(super) started: Instant,
 }
@@ -433,6 +438,18 @@ impl View {
         let zoom_after = ctx.zoom();
         #[cfg(target_arch = "wasm32")]
         platform::web::frame_drawn(self.last_frame.elapsed(), output.drawn, output.damaged);
+        #[cfg(not(target_arch = "wasm32"))]
+        if shared.frames {
+            let duration = self.last_frame.elapsed().as_secs_f64() * 1000.0;
+            let end = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0.0, |d| d.as_secs_f64() * 1000.0);
+            eprintln!(
+                "cpui-frame {end:.3} {duration:.3} {} {:.0}",
+                u8::from(output.drawn),
+                output.damaged
+            );
+        }
         // Build the accessibility tree only when assistive technology is active.
         if output.drawn {
             surface.access.update_if_active(|| ctx.accessibility());
@@ -804,7 +821,7 @@ impl View {
                 // A mouse moved after a touch hovers again.
                 let was_touch = std::mem::take(&mut self.ctx.input.touch);
                 // Pointer motion redraws only on hover change or drag.
-                if was_touch || self.ctx.hover_changed() || self.ctx.input.down {
+                if was_touch || self.ctx.hover_changed() || self.ctx.input.down || self.ctx.tracks_moves() {
                     self.redraw();
                 }
             }

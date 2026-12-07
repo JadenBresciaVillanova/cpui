@@ -343,6 +343,70 @@ fn culled_strokes_match_testing_every_shape() {
     }
 }
 
+/// A chart line of `n` segments across `w` logical pixels: a seeded random walk.
+fn chart_line(n: usize, w: f32, h: f32) -> Vec<Stroke> {
+    let mut seed = 0x9e37_79b9_u32;
+    let mut next = || {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        seed as f32 / u32::MAX as f32
+    };
+    let mut y = h / 2.0;
+    let mut points = Vec::with_capacity(n + 1);
+    for i in 0..=n {
+        y = (y + (next() - 0.5) * h / 8.0).clamp(0.0, h);
+        points.push((1.3 + i as f32 * w / n as f32, 2.7 + y));
+    }
+    points
+        .windows(2)
+        .map(|p| Stroke::Line(p[0].0, p[0].1, p[1].0, p[1].1))
+        .collect()
+}
+
+#[test]
+fn dense_lines_match_testing_every_shape() {
+    // Many short, overlapping segments: most pixels are near several.
+    for (n, scale) in [(400, 1.0), (300, 1.5), (60, 2.0), (2, 1.0)] {
+        let shapes = chart_line(n, 90.0, 40.0);
+        let area = stroke_area(&shapes, 1.5, scale).unwrap();
+        let mut buffers = RasterBuffers::default();
+        let mask = StrokeRaster::new(&shapes, 1.5, scale, &mut buffers).unwrap().mask();
+        let w = area.width();
+        for yy in area.y0..area.y1 {
+            for xx in area.x0..area.x1 {
+                let i = (yy - area.y0) as usize * w + (xx - area.x0) as usize;
+                let want = reference_coverage(&shapes, 1.5, scale, xx, yy);
+                assert_eq!(
+                    u32::from(mask[i]),
+                    want,
+                    "({xx}, {yy}) ×{scale}, {n} segments"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn strokes_in_bands_match_one_thread() {
+    // Enough work for several bands; clipped, translucent, and reusing the buffers.
+    let (w, h) = (700, 300);
+    let shapes = chart_line(20_000, 690.0, 290.0);
+    let draw = |threads: usize| {
+        let mut px = vec![0xff10_2030u32; w * h];
+        let mut c = canvas(&mut px, w, h);
+        c.helpers = threads;
+        let mut buffers = RasterBuffers::default();
+        for clip in [ALL, IRect::new(37, 11, 600, 250)] {
+            c.stroke(&shapes, 1.5, 1.0, 0x90ff_8040, clip, &mut buffers);
+        }
+        px
+    };
+    let one = draw(1);
+    assert!(one.iter().any(|&p| p != 0xff10_2030));
+    assert!(draw(4) == one);
+}
+
 #[test]
 fn rounded_rect_spans_match_pixel_by_pixel() {
     // Matches a per-pixel test, including oversized radii, translucency and partial cover.

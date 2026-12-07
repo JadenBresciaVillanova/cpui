@@ -1,0 +1,23 @@
+[package]
+name = "cpui-charts"
+description = "Charts drawn with cpui-render: renders ECharts options as the ECharts library lays them out."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+keywords = ["cpui", "charts", "echarts"]
+categories = ["gui", "visualization"]
+
+[dependencies]
+cpui-render.workspace = true
+
+[dev-dependencies]
+# Writes the rendered examples for comparison (examples/echarts_png.rs).
+png.workspace = true
+
+[lints]
+workspace = true

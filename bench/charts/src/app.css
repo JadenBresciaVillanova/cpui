@@ -1,0 +1,46 @@
+/* The LayerChart docs' styles (docs/src/app.css), with Inter, the font CPUI embeds, as its sans. */
+@import 'tailwindcss';
+@import '@layerstack/tailwind/core.css';
+@import '@layerstack/tailwind/utils.css';
+@import '@layerstack/tailwind/themes/all.css';
+
+@source '../../node_modules/svelte-ux/dist';
+@source '../../node_modules/layerchart/dist';
+@source '../vendor/layerchart/examples';
+@source '../vendor/layerchart/lib';
+
+@theme {
+  --font-sans: 'Inter', sans-serif;
+  --color-apples: color-mix(in oklab, var(--color-green-500) 90%, transparent);
+  --color-bananas: color-mix(in oklab, var(--color-yellow-500) 90%, transparent);
+  --color-cherries: color-mix(in oklab, var(--color-red-500) 90%, transparent);
+  --color-grapes: color-mix(in oklab, var(--color-purple-500) 90%, transparent);
+  --color-oranges: color-mix(in oklab, var(--color-orange-500) 90%, transparent);
+}
+
+@layer base {
+  *,
+  ::after,
+  ::before,
+  ::backdrop,
+  ::file-selector-button {
+    border-color: color-mix(in oklab, var(--color-surface-content) 20%, transparent);
+    outline-color: color-mix(in oklab, var(--color-surface-content) 20%, transparent);
+  }
+}
+
+@font-face {
+  font-family: 'Inter';
+  font-weight: 100 450;
+  src: url('../../../assets/fonts/Inter-Regular.ttf') format('truetype');
+}
+@font-face {
+  font-family: 'Inter';
+  font-weight: 500 900;
+  src: url('../../../assets/fonts/Inter-SemiBold.ttf') format('truetype');
+}
+
+body {
+  margin: 0;
+  font-family: var(--font-sans);
+}

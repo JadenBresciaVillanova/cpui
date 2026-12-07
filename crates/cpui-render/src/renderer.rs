@@ -1087,6 +1087,7 @@ impl Renderer {
         let (wall_rects, row, seam) = (&mut self.wall_rects, &mut self.row, &mut self.seam);
         let mut paint = |mut canvas: Canvas<'_>, age: Option<u32>| {
             let all = IRect::new(0, 0, canvas.width as i32, canvas.height as i32);
+            canvas.helpers = threads_for(usize::MAX);
             if let Some(wallpaper) = wallpaper {
                 let size = (canvas.width, canvas.height);
                 if (wall_map.0.len(), wall_map.1.len()) != size || wall_span.1 != scale {
@@ -1351,10 +1352,12 @@ impl Passes<'_> {
     ) {
         let (w, h, stride) = (canvas.width, canvas.height, canvas.stride);
         let threads = thread_count(self.threads, w * h);
+        let helpers = thread_count(self.threads, usize::MAX);
         self.white.resize(w * h, 0);
         let mut white = std::mem::take(self.white);
         let mut pass = |mut canvas: Canvas<'_>, background: u32| {
             canvas.threads = threads;
+            canvas.helpers = helpers;
             canvas.fill(background);
             let mut frame = Frame {
                 canvas,

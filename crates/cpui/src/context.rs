@@ -368,6 +368,8 @@ pub struct Context {
     pub(crate) end_requests: Vec<Id>,
     /// Canvas nodes declared to fill themselves with an opaque color.
     pub(crate) opaque: Vec<u32>,
+    /// Custom areas that redraw on every pointer move over them, not only on hover changes.
+    pub(crate) move_tracking: Vec<Id>,
     pub(crate) cmds: Vec<Cmd>,
     /// Byte ranges in `strings` of wrapped text lines.
     pub(crate) lines: Vec<(u32, u32)>,
@@ -596,6 +598,7 @@ impl Context {
             sticky: Vec::new(),
             end_requests: Vec::new(),
             opaque: Vec::new(),
+            move_tracking: Vec::new(),
             cmds: Vec::new(),
             lines: Vec::new(),
             runs: Vec::new(),
@@ -1000,6 +1003,7 @@ impl Context {
         self.scrollers.clear();
         self.sticky.clear();
         self.opaque.clear();
+        self.move_tracking.clear();
         self.cmds.clear();
         self.runs.clear();
         self.links.clear();
