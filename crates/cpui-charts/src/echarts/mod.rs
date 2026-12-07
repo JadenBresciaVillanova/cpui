@@ -5,8 +5,8 @@
 //! cannot run here; the defaults are used in their place.
 //!
 //! Supported: title, legend, grid with category, value, log and time axes, and the line, bar,
-//! scatter, effect scatter, pie, heatmap (cartesian), candlestick, boxplot, funnel, gauge and
-//! radar series. Other series and components are skipped.
+//! scatter, effect scatter, pie, heatmap (cartesian), candlestick, boxplot, funnel, gauge,
+//! radar, treemap, sunburst and sankey series. Other series and components are skipped.
 //!
 //! # Examples
 //!
@@ -30,6 +30,7 @@ mod layout;
 mod number;
 mod other;
 mod pie;
+mod sankey;
 mod sans;
 mod scale;
 mod style;
@@ -116,6 +117,7 @@ impl Chart {
                 | "boxplot" | "pictorialBar" => grids.paint_series(&mut ctx, o, s, &series),
                 "pie" => pies.push(s),
                 "funnel" => other::funnel(&mut ctx, o, s),
+                "sankey" => sankey::paint(&mut ctx, o, s),
                 "gauge" => other::gauge(&mut ctx, o, s),
                 "radar" => other::radar(&mut ctx, o, s),
                 "treemap" => treemap::paint(&mut ctx, s),

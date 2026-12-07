@@ -31,14 +31,14 @@ The renderer is `crates/cpui-charts` (`echarts::Chart::parse(json)?.paint(frame,
 
 | Mismatch | Examples |
 |---|---|
-| under 1% | 75 |
-| under 2% | 98 |
-| under 5% | 146 |
-| under 10% | 183 |
-| under 20% | 223 |
+| under 1% | 77 |
+| under 2% | 104 |
+| under 5% | 153 |
+| under 10% | 188 |
+| under 20% | 228 |
 
-  The mean mismatch is 9.9%.
-- **Paint time:** median 0.4 ms, p90 3.6 ms.
+  The mean mismatch is 9.1%.
+- **Paint time:** median 0.5 ms, p90 3.9 ms.
   - The largest data sets take longer: candlestick-large (200k candles) 470 ms, scatter-large (2×1M points) 200 ms, bar-large (500k bars) 140 ms.
   - These are drawn through `Coverage`, which rasterizes a large-mode path in one pass.
   - Most of the remaining time goes to reading the option, which happens again on every paint.
@@ -53,6 +53,7 @@ The renderer is `crates/cpui-charts` (`echarts::Chart::parse(json)?.paint(frame,
   - `dataZoom` windows (filter mode) and horizontal sliders with their data shadow.
   - Multiple grids and axes, referenced by index or id.
 - **Other series:** pie (rose, padAngle, borderRadius, outside labels with label lines), funnel, gauge, radar, treemap (squarified, levels, color mapping, upper labels, breadcrumb) and sunburst (levels, palette lift, visualMap).
+- **Sankey:** `sankeyLayout` ported step by step: depths by topological order with the left, right and justify alignments; breadths in proportion to the values; 32 rounds of relaxation and collision; links ordered by the node at their other end. Levels, link colors (source, target, gradient), both orients, and labels drawn above every node. The seven examples differ by 0.02–3.6%; what remains is label text, mostly fonts.
 - **Components:** title, legend and toolbox icons.
 - **visualMap:**
   - The continuous view: a gradient bar with its handles, their values and the ends' text, turned for each orient and side.
@@ -70,7 +71,7 @@ The renderer is `crates/cpui-charts` (`echarts::Chart::parse(json)?.paint(frame,
 The worst remaining examples fall into these groups:
 
 - Map, geo and SVG maps (`geo-*`, `map-*`): no geo or SVG map data.
-- Calendar, matrix, sankey, chord, themeRiver, parallel (partial), graph layouts (force and circular), tree, custom series (`renderItem` is a function and does not survive `getOption`), and flame graphs.
+- Calendar, matrix, chord, themeRiver, parallel (partial), graph layouts (force and circular), tree, custom series (`renderItem` is a function and does not survive `getOption`), and flame graphs.
 - Rotated text in series labels: radial sunburst labels, rotated bar and pie labels.
 - Function formatters, decals and patterns (`pie-pattern`), the brush component, and vertical sliders.
 - Labels' halo: zrender outlines outside labels in the background color.

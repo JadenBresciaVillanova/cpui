@@ -42,6 +42,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - `Ui::item` shows one thing in a row, with an icon, a title, a description and actions, plain, outlined or on half the muted color; asked for its response, it is clickable as a link.
 - The locales name pagination's Previous and Next, the breadcrumb's More button and the breadcrumb itself.
 - The bench's "more" page sets breadcrumbs, pagination, button groups and items beside shadcn-svelte's.
+- `ECharts` charts draw sankey series, laid out as `ECharts` lays them out: columns by depth with every node alignment, places relaxed towards linked nodes, levels, links colored by their source, target or a gradient, both orients, and labels over the nodes.
 
 ### Changed
 
