@@ -265,7 +265,8 @@ pub struct Alert {
 }
 
 impl<'a> Ui<'a> {
-    /// A full-width message in a tinted box. The icon follows the tone unless set.
+    /// A full-width message in a bordered box, as shadcn/ui's alert: the icon and text take the
+    /// tone's color, and under a title the text is muted. The icon follows the tone unless set.
     ///
     /// # Examples
     ///
@@ -311,14 +312,22 @@ impl Widget for Alert {
         let id = ui.next_id(Kind::Badge);
         let response = ui.respond(id);
         let t = ui.ctx.theme;
-        let (bg, fg) = self.tone.colors(&t);
+        let (_, ink) = self.tone.colors(&t);
+        // The text under a title: muted, or the tone's color a little lighter.
+        let detail = match (&self.title, self.tone) {
+            (None, _) => ink,
+            (Some(_), Tone::Neutral) => t.muted_foreground,
+            (Some(_), _) => ink.alpha(ink.a * 0.9),
+        };
+        // shadcn/ui's: 10 px across and 8 down inside a 1 px border.
         let style = Style::row()
             .w_fill()
             .items_start()
-            .px(12)
-            .py(10)
-            .gap(10)
-            .bg(bg)
+            .px(11)
+            .py(9)
+            .gap(8)
+            .bg(t.surface)
+            .border(1, t.border)
             .rounded(t.radius);
         let node = ui.open(style, Content::Box);
         ui.ctx.widgets.push((id, node));
@@ -326,14 +335,14 @@ impl Widget for Alert {
         // Beside the first line of the text, in the middle of that line.
         let line = ui.glyph_height(t.font_size);
         ui.open(Style::row().h(line).items_center(), Content::Box);
-        ui.icon_leaf(icon, t.font_size + 2.0, fg);
+        ui.icon_leaf(icon, t.font_size + 2.0, ink);
         ui.ctx.tree.close();
         ui.nested(id, |ui| {
-            ui.column().w_fill().gap(2).text_color(fg).children(|ui| {
+            ui.column().w_fill().gap(2).children(|ui| {
                 if let Some(title) = self.title.clone() {
-                    ui.text_from(title).font_bold();
+                    ui.text_from(title).font_medium().text_color(ink);
                 }
-                ui.text_from(self.text.clone());
+                ui.text_from(self.text.clone()).text_color(detail);
             });
         });
         ui.ctx.tree.close();
@@ -473,7 +482,7 @@ impl Widget for Kbd {
         let t = ui.ctx.theme;
         // A soft cap as tall as a line of small text, and at least as wide: one key is square.
         let cap = t.font_size_sm + 8.0;
-        let style = Style::row().h(cap).min_w(cap).px(5).center().bg(t.muted).rounded(t.radius_sm);
+        let style = Style::row().h(cap).min_w(cap).px(4).center().bg(t.muted).rounded(t.radius_sm);
         let node = ui.open(style, Content::Box);
         ui.decoration(id, node);
         ui.nested(id, |ui| {

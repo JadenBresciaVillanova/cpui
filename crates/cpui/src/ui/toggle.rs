@@ -3,6 +3,8 @@
 use std::fmt::Display;
 use std::ops::Range;
 
+use cpui_render::{Font, FontWeight};
+
 use super::{Element, IconName, Kind, Response, Size, Ui, Widget};
 use crate::element::Content;
 use crate::input::KeySet;
@@ -146,6 +148,7 @@ impl Widget for Toggle<'_> {
             outline: self.outline,
             size: self.size,
             inside: false,
+            ends: (false, false),
             tab_stop: true,
         };
         face.show(ui, |clicked| {
@@ -162,9 +165,11 @@ pub(super) struct Face {
     pub(super) icon_only: bool,
     pub(super) outline: bool,
     pub(super) size: Size,
-    /// Inside a group's border: it fills the height the group leaves, with smaller corners and
-    /// no border of its own.
+    /// In a group: it fills the group's height, without a border of its own, and rounds only
+    /// the corners at the group's ends.
     pub(super) inside: bool,
+    /// In a group, whether it is the first and the last.
+    pub(super) ends: (bool, bool),
     /// Takes a place in the Tab order; a group keeps one for all its toggles.
     pub(super) tab_stop: bool,
 }
@@ -182,36 +187,54 @@ impl Face {
         let t = ui.ctx.theme;
         let on = ui.ctx.animate(id, 0, f32::from(pressed));
         let hover = ui.ctx.animate(id, 1, f32::from(response.hovered));
-        // Clear at rest, a light fill under the pointer, and the secondary fill while pressed.
-        let rest = t.muted.alpha(hover);
-        let background = rest.mix(t.secondary, on);
-        let color = t.muted_foreground.mix(t.foreground, hover.max(on));
+        // As shadcn/ui's: clear at rest, the muted fill under the pointer and while pressed, and
+        // the text in the foreground color throughout.
+        let background = t.muted.alpha(t.muted.a * hover.max(on));
+        let color = t.foreground;
         let (height, font) = (self.size.height(&t), self.size.font(&t));
         let icon_only = self.icon_only && self.icon.is_some();
         debug_assert!(
             !icon_only || ui.tooltip_pending,
             "an icon-only toggle needs a tooltip"
         );
-        let mut style = Style::row()
-            .px(self.size.padding(&t) * 10.0 / 14.0)
-            .gap(t.spacing * 0.75)
-            .bg(background)
-            .center();
+        // shadcn/ui's padding: 10 px, and 8 in a group.
+        let px = match self.inside {
+            true => t.spacing,
+            false => self.size.padding(&t) * 10.0 / 14.0,
+        };
+        let mut style = Style::row().px(px).gap(t.spacing * 0.5).bg(background).center();
         style = match self.inside {
-            true => style.h_fill().rounded(t.radius_sm),
+            true => {
+                // The group's ends, inside its border if it has one.
+                let r = if self.outline {
+                    (t.radius - 1.0).max(0.0)
+                } else {
+                    t.radius
+                };
+                let style = style.h_fill();
+                let style = if self.ends.0 {
+                    style.rounded_l(r)
+                } else {
+                    style
+                };
+                if self.ends.1 {
+                    style.rounded_r(r)
+                } else {
+                    style
+                }
+            }
             false => style.h(height).rounded(t.radius),
         };
         if icon_only {
-            // A square, of the group's inner height inside one.
-            let side = if self.inside {
-                height - 2.0 * INSET
-            } else {
-                height
+            // A square, as high as a group leaves inside its border.
+            let side = match self.inside && self.outline {
+                true => height - 2.0,
+                false => height,
             };
             style = style.w(side).p(0);
         }
         if self.outline && !self.inside {
-            style = style.border(1, t.border_strong);
+            style = style.border(1, t.border);
         }
         style = style.focus_ring(&t, ring).dimmed(&t, disabled);
         let node = ui.open(style, Content::Box);
@@ -224,7 +247,8 @@ impl Face {
             ui.icon_leaf(icon, font + 2.0, color);
         }
         if !icon_only {
-            ui.text_leaf_range(self.text.clone(), font, color, false);
+            let font = Font::ui(font).weight(FontWeight::MEDIUM);
+            ui.font_leaf(self.text.clone(), font, color);
         }
         ui.ctx.tree.close();
         let access = ui.describe(id, node, accesskit::Role::Button);

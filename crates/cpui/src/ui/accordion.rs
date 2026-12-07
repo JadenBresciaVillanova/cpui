@@ -8,7 +8,7 @@ use super::{Kind, Ui};
 use crate::element::Content;
 use crate::id::Id;
 use crate::input::{Key, KeySet};
-use crate::style::{Edges, ITEM_PADDING, Style};
+use crate::style::{Edges, Style};
 
 /// An accordion being declared; created by [`Ui::accordion`].
 ///
@@ -353,14 +353,23 @@ impl<'a> AccordionItem<'_, 'a> {
             ui.separator();
         }
         let disabled = ui.disabled;
-        // The title floats between the lines, so that its hover fill is rounded on all sides.
-        ui.open(Style::column().w_fill().py(4), Content::Box);
-        let style = Style::item(&theme, hover);
+        // As shadcn/ui's: the title flush with the edges, 42 px high at 28 px rows, and
+        // underlined under the pointer.
+        let style = Style::row()
+            .w_fill()
+            .h(theme.row_height + 14.0)
+            .items_center()
+            .rounded(theme.radius);
         let style = style.focus_ring(&theme, ring).dimmed(&theme, disabled);
         let node = ui.open(style, Content::Box);
         ui.interactive(id, node);
         ui.nested(id, |ui| {
-            ui.text_from(self.title.clone()).font_medium().truncate().w_fill();
+            ui.column().children(|ui| {
+                ui.text_from(self.title.clone()).font_medium().truncate();
+                let line = Style::default().w_fill().h(1).bg(theme.foreground.alpha(hover));
+                ui.leaf(line, (0.0, 0.0), Content::Box);
+            });
+            ui.spacer();
             // Points down while closed and up while open.
             ui.chevron(
                 ARROW,
@@ -369,13 +378,12 @@ impl<'a> AccordionItem<'_, 'a> {
             ui.part_of_parent();
         });
         ui.ctx.tree.close();
-        ui.ctx.tree.close();
         let access = ui.describe(id, node, accesskit::Role::Button);
         (access.label, access.expanded) = (self.title, Some(open));
         let body = Style::column().w_fill().gap(theme.spacing).padding(Edges {
             // In line with the title.
-            left: ITEM_PADDING,
-            right: ITEM_PADDING,
+            left: 0.0,
+            right: 0.0,
             top: 0.0,
             bottom: 10.0,
         });

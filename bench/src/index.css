@@ -1,9 +1,59 @@
 @import "tailwindcss";
 
-/* shadcn-svelte's components style checked state with data-checked / data-unchecked; bits-ui
-   marks it with data-state, so these variants match either. */
-@custom-variant data-checked (&:where([data-state="checked"], [data-checked]));
-@custom-variant data-unchecked (&:where([data-state="unchecked"], [data-unchecked]));
+/* The state variants shadcn's styles are written with (data-open, data-checked, data-active,
+   data-horizontal and the rest), as shadcn's tailwind.css defines them: bits-ui marks state with
+   data-state and data-orientation, so each matches either form. */
+@custom-variant data-open {
+  &:where([data-state="open"]),
+  &:where([data-open]:not([data-open="false"])) {
+    @slot;
+  }
+}
+@custom-variant data-closed {
+  &:where([data-state="closed"]),
+  &:where([data-closed]:not([data-closed="false"])) {
+    @slot;
+  }
+}
+@custom-variant data-checked {
+  &:where([data-state="checked"]),
+  &:where([data-checked]:not([data-checked="false"])) {
+    @slot;
+  }
+}
+@custom-variant data-unchecked {
+  &:where([data-state="unchecked"]),
+  &:where([data-unchecked]:not([data-unchecked="false"])) {
+    @slot;
+  }
+}
+@custom-variant data-selected {
+  &:where([data-selected="true"]) {
+    @slot;
+  }
+}
+@custom-variant data-disabled {
+  &:where([data-disabled="true"]),
+  &:where([data-disabled]:not([data-disabled="false"])) {
+    @slot;
+  }
+}
+@custom-variant data-active {
+  &:where([data-state="active"]),
+  &:where([data-active]:not([data-active="false"])) {
+    @slot;
+  }
+}
+@custom-variant data-horizontal {
+  &:where([data-orientation="horizontal"]) {
+    @slot;
+  }
+}
+@custom-variant data-vertical {
+  &:where([data-orientation="vertical"]) {
+    @slot;
+  }
+}
 
 /* The same two Inter files CPUI embeds, so every framework draws the same font. */
 @font-face {

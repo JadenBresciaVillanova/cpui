@@ -35,6 +35,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - The `cpui-charts` crate, not yet published, draws ECharts options as ECharts lays them out, and `bench/` compares CPUI with shadcn-svelte and ECharts scene by scene.
 - `outline` on a badge draws a border in place of its fill, as shadcn/ui's outline badge.
 - The bench app's `--snapshot shot.png` draws a scene offscreen with the web pages' fonts and theme, to compare with their screenshots pixel by pixel; `--theme cpui` draws it in CPUI's own theme.
+- The bench's controls page sets checkboxes, radio groups, sliders, tabs, toggles, toggle groups, selects, text areas, alerts, avatars, keys, skeletons, separators and accordions beside shadcn-svelte's, and `bench/scripts/component-shots.mjs` diffs a page with CPUI's drawing of it.
 
 ### Changed
 
@@ -52,6 +53,13 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
   - Text inputs, selects and comboboxes keep their border under the pointer, and with focus it takes the color of the theme's `ring`, which is the accent's in the built-in themes.
   - Cards have no shadow.
   - A table's header is 8 px taller than its rows, up to 40 px, with medium text in the foreground color; rows have a line between them, half the muted fill under the pointer and all of it when selected, and cells are 8 px from the edge and 16 px apart.
+  - A slider's knob is a 12 px white disc with a 1 px edge in the ring's color, ringed under the pointer and with focus.
+  - Tabs have medium text, 60% of the foreground color until hovered or selected, 7 px of padding and no gap between them.
+  - Toggles keep the foreground color, take the muted fill under the pointer and while pressed, and have medium text; outline toggles take the ordinary border color.
+  - **Breaking:** toggles in a group sit side by side in one rounded outline, with lines between them in an outline group, instead of inside a padded frame.
+  - **Breaking:** alerts are bordered boxes on the surface color, with the icon and text in the tone's color, a medium title, and muted text under a title, instead of a tinted fill.
+  - An avatar's initials are in the small text size up to 24 px and the body size up to 40, in regular weight, inside a 1 px border.
+  - An accordion's titles are flush with its edges and 14 px taller than a row, underlined under the pointer instead of filled, and their content is flush with them.
 
 ### Deprecated
 

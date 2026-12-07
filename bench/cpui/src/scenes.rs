@@ -99,6 +99,8 @@ enum Scene {
     Chart,
     /// One of each widget, to set beside the shadcn/ui component it is compared with.
     Components,
+    /// The widgets the components scene leaves out, likewise.
+    Controls,
 }
 
 impl Scene {
@@ -108,6 +110,7 @@ impl Scene {
             "cards" => Scene::Cards,
             "chart" => Scene::Chart,
             "components" => Scene::Components,
+            "controls" => Scene::Controls,
             _ => Scene::List,
         }
     }
@@ -202,6 +205,21 @@ struct Bench {
     waker_set: bool,
     /// The components scene's two switches and filled input.
     gallery: (bool, bool, String),
+    controls: Controls,
+}
+
+/// The values the controls scene shows, as `bench/src/svelte/Controls.svelte` starts them.
+struct Controls {
+    terms: bool,
+    news: bool,
+    density: usize,
+    volume: f64,
+    tab: usize,
+    bold: bool,
+    italic: bool,
+    align: Option<usize>,
+    fruit: usize,
+    message: String,
 }
 
 impl Bench {
@@ -209,6 +227,7 @@ impl Bench {
         let (rows, chart) = match scene {
             Scene::Chart => (Vec::new(), Chart::new(n)),
             Scene::Components => (rows(6), Chart::new(0)),
+            Scene::Controls => (Vec::new(), Chart::new(0)),
             _ => (rows(n), Chart::new(0)),
         };
         let order = (0..rows.len() as u32).collect();
@@ -226,6 +245,18 @@ impl Bench {
             streaming: false,
             waker_set: false,
             gallery: (true, false, "Ada Lovelace".to_owned()),
+            controls: Controls {
+                terms: true,
+                news: false,
+                density: 1,
+                volume: 40.0,
+                tab: 0,
+                bold: true,
+                italic: false,
+                align: Some(0),
+                fruit: 0,
+                message: String::new(),
+            },
         }
     }
 
@@ -273,6 +304,7 @@ impl Bench {
             Scene::Cards => ("Projects", format!("{} cards", self.rows.len())),
             Scene::Chart => ("Line chart", format!("{} points", self.chart.ys.len())),
             Scene::Components => ("Components", "CPUI widgets".to_owned()),
+            Scene::Controls => ("Controls", "CPUI widgets".to_owned()),
         };
         ui.row().w_fill().h(48).px(16).gap(12).children(|ui| {
             ui.heading(title);
@@ -355,12 +387,6 @@ impl Bench {
     /// One of each widget the scenes use, labeled with the shadcn/ui component it stands
     /// beside; `bench/src/shadcn/Components.jsx` is the same page in shadcn/ui.
     fn components(&mut self, ui: &mut Ui<'_>) {
-        fn section(ui: &mut Ui<'_>, label: &str, content: impl FnOnce(&mut Ui<'_>)) {
-            ui.row().w_fill().gap(16).children(|ui| {
-                ui.text(label).muted().w(120);
-                ui.row().w_fill().gap(12).children(content);
-            });
-        }
         let Bench {
             rows,
             filter,
@@ -426,6 +452,93 @@ impl Bench {
 }
 
 /// A project card, as `bench/src/svelte/Project.svelte` builds it from shadcn's card.
+impl Bench {
+    /// The widgets the components page leaves out; `bench/src/svelte/Controls.svelte` is the
+    /// same page in shadcn-svelte.
+    fn controls(&mut self, ui: &mut Ui<'_>) {
+        let c = &mut self.controls;
+        ui.scroll().fill().px(16).py(8).gap(24).children(|ui| {
+            section(ui, "Checkbox", |ui| {
+                ui.checkbox(&mut c.terms, "Accept terms");
+                ui.checkbox(&mut c.news, "Subscribe");
+            });
+            section(ui, "Radio group", |ui| {
+                for (i, option) in ["Default", "Comfortable", "Compact"].iter().enumerate() {
+                    ui.radio(&mut c.density, i, option);
+                }
+            });
+            section(ui, "Slider", |ui| {
+                ui.slider(&mut c.volume, 0.0..=100.0).step(1.0).w(240);
+            });
+            section(ui, "Tabs", |ui| {
+                ui.tabs(
+                    &mut c.tab,
+                    &[(0, "Account"), (1, "Password"), (2, "Settings")],
+                );
+            });
+            section(ui, "Toggle", |ui| {
+                ui.toggle(&mut c.bold, "Bold");
+                ui.toggle(&mut c.italic, "Italic").outline();
+                ui.toggle_group(&mut c.align).outline().children(|group| {
+                    group.item(0, "Left");
+                    group.item(1, "Center");
+                    group.item(2, "Right");
+                });
+            });
+            section(ui, "Select", |ui| {
+                let fruits = [(0, "Apple"), (1, "Banana"), (2, "Cherry")];
+                ui.select(&mut c.fruit, &fruits).w(192);
+            });
+            section(ui, "Textarea", |ui| {
+                ui.textarea(&mut c.message).placeholder("Type your message here.").w(320);
+            });
+            section(ui, "Alert", |ui| {
+                ui.column().w(400).children(|ui| {
+                    let text = "You can add components to your app with the CLI.";
+                    ui.alert(text).title("Heads up!");
+                });
+            });
+            section(ui, "Avatar", |ui| {
+                ui.avatar("Grace Hopper").small();
+                ui.avatar("Ada Lovelace");
+                ui.avatar("Katherine Johnson").large();
+            });
+            section(ui, "Kbd", |ui| {
+                for key in ["Ctrl", "Shift", "K"] {
+                    ui.kbd(key);
+                }
+            });
+            section(ui, "Skeleton", |ui| {
+                ui.skeleton().w(250).h(16);
+                ui.skeleton().w(32).h(32).rounded_full();
+            });
+            section(ui, "Separator", |ui| {
+                ui.column().w(240).children(|ui| ui.separator());
+            });
+            section(ui, "Accordion", |ui| {
+                ui.column().w(400).children(|ui| {
+                    ui.accordion().default_open(0).children(|a| {
+                        a.item("Shipping").children(|ui| {
+                            ui.text("Three to five working days.");
+                        });
+                        a.item("Returns").children(|ui| {
+                            ui.text("Within 30 days.");
+                        });
+                    });
+                });
+            });
+        });
+    }
+}
+
+/// A row of the components and controls pages: the label in a 120 px column, then the widgets.
+fn section(ui: &mut Ui<'_>, label: &str, content: impl FnOnce(&mut Ui<'_>)) {
+    ui.row().w_fill().gap(16).children(|ui| {
+        ui.text(label).muted().w(120);
+        ui.row().w_fill().gap(12).children(content);
+    });
+}
+
 fn card(ui: &mut Ui<'_>, r: &mut Row, tick: u32) {
     ui.card().children(|ui| {
         ui.column().w_fill().gap(6).children(|ui| {
@@ -484,6 +597,7 @@ impl App for Bench {
             Scene::Table => self.table(ui),
             Scene::Cards => self.cards(ui),
             Scene::Components => self.components(ui),
+            Scene::Controls => self.controls(ui),
             Scene::Chart => {
                 ui.column().fill().p(16).children(|ui| {
                     ui.custom_area(0, Sizing::FILL, Sizing::FILL);

@@ -49,7 +49,8 @@ fn rows_take_the_row_height() {
     assert_eq!(height(&d, Role::Link, "Inbox"), row);
     assert_eq!(height(&d, Role::TreeItem, "src"), row);
     assert_eq!(height(&d, Role::Button, "More"), row);
-    assert_eq!(height(&d, Role::Button, "Shipping"), row);
+    // An accordion's titles are shadcn/ui's, 14 px taller.
+    assert_eq!(height(&d, Role::Button, "Shipping"), row + 14.0);
     let rows = d.nodes().into_iter().filter(|(_, n)| n.role() == Role::Row);
     let rows: Vec<f64> = rows.map(|(_, n)| n.bounds().unwrap().height()).collect();
     assert_eq!(rows, [row]);

@@ -18,7 +18,8 @@
     "bench:quick": "node scripts/run.mjs --quick",
     "compare": "node scripts/compare.mjs",
     "report": "node scripts/report.mjs",
-    "shots": "node scripts/screenshots.mjs"
+    "shots": "node scripts/screenshots.mjs",
+    "shots:components": "node scripts/component-shots.mjs"
   },
   "dependencies": {
     "@internationalized/date": "^3.12.4",

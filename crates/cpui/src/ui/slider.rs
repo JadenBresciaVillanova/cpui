@@ -6,7 +6,10 @@ use super::{Element, Kind, Num, Painter, Response, Ui, Widget};
 use crate::input::{Key, KeySet};
 use crate::style::Sizing;
 
+/// The thumb's room: the height of a slider, and the inset of the knob's center at the ends.
 const THUMB: f32 = 16.0;
+/// The knob drawn there, as shadcn/ui's.
+const KNOB: f32 = 12.0;
 /// Thickness of slider tracks and progress bars, as shadcn/ui's.
 const TRACK: f32 = 4.0;
 /// The keys a focused thumb claims; see [`nudged`].
@@ -261,7 +264,7 @@ impl<N: Num> Widget for Slider<'_, N> {
             let x = t * (w - THUMB) + THUMB / 2.0;
             p.rounded(Rect::new(0.0, y, w, TRACK), TRACK / 2.0, theme.muted);
             p.rounded(Rect::new(0.0, y, x, TRACK), TRACK / 2.0, accent);
-            thumb(p, x, accent, ring, hover);
+            thumb(p, x, edge(&theme, disabled), ring, hover);
         });
         if let Some(&(_, node)) = ui.ctx.widgets.last() {
             if !disabled {
@@ -464,7 +467,7 @@ impl<N: Num> Widget for RangeSlider<'_, N> {
             for top in [false, true] {
                 for &(x, ring, grabbed) in &thumbs {
                     if grabbed == top {
-                        thumb(p, x, accent, ring, hover && grabbed);
+                        thumb(p, x, edge(&theme, disabled), ring, hover && grabbed);
                     }
                 }
             }
@@ -548,21 +551,30 @@ fn fraction_of<N: Num>(value: N, lo: N, hi: N) -> f32 {
     }
 }
 
-fn thumb(p: &mut Painter<'_>, x: f32, accent: Color, ring: f32, hover: bool) {
+/// The edge of a knob: the ring's color, as shadcn/ui's, or a gray when disabled.
+fn edge(theme: &crate::Theme, disabled: bool) -> Color {
+    match disabled {
+        true => theme.border_strong,
+        false => theme.ring.alpha(1.0),
+    }
+}
+
+/// A white knob centered on `x` with a 1 px `edge`, as shadcn/ui's, and the focus ring's color
+/// around it at strength `ring`, or fully under the pointer.
+fn thumb(p: &mut Painter<'_>, x: f32, edge: Color, ring: f32, hover: bool) {
     let (_, h) = p.size();
     let theme = *p.theme();
-    let thumb = Rect::new(x - THUMB / 2.0, (h - THUMB) / 2.0, THUMB, THUMB);
-    if ring > 0.0 {
-        let halo = Rect::new(thumb.x - 3.0, thumb.y - 3.0, THUMB + 6.0, THUMB + 6.0);
-        p.rounded(halo, halo.w / 2.0, theme.ring.alpha(theme.ring.a * ring));
+    let knob = Rect::new(x - KNOB / 2.0, (h - KNOB) / 2.0, KNOB, KNOB);
+    let halo = if hover { 1.0 } else { ring };
+    if halo > 0.0 {
+        let around = knob.inset(-3.0, -3.0);
+        p.rounded(
+            around,
+            around.w / 2.0,
+            theme.ring.alpha(theme.ring.a * halo),
+        );
     }
-    p.rounded(thumb, THUMB / 2.0, accent);
-    let inner = 2.0 + f32::from(u8::from(!hover));
-    let core = Rect::new(
-        thumb.x + inner,
-        thumb.y + inner,
-        THUMB - 2.0 * inner,
-        THUMB - 2.0 * inner,
-    );
-    p.rounded(core, core.w / 2.0, theme.surface);
+    p.rounded(knob, KNOB / 2.0, edge);
+    let core = knob.inset(1.0, 1.0);
+    p.rounded(core, core.w / 2.0, Color::hex(0xffffff));
 }

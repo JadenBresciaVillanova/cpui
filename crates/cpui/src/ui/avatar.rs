@@ -259,10 +259,17 @@ impl Widget for Avatar<'_> {
                 ui.leaf(inner, (size, size), Content::Image(round));
             }
             None => {
-                ui.open(inner.bg(t.muted), Content::Box);
+                // As shadcn/ui's fallback: a border, and the small text size up to 24 px, the body
+                // size up to 40 and two fifths of the side beyond.
+                ui.open(inner.bg(t.muted).border(1, t.border), Content::Box);
                 let name = &ui.ctx.strings[self.name.start as usize..self.name.end as usize];
                 let letters = Initials(initials(name));
-                let text = ui.widget_text(letters).text_px(size * 0.4).font_medium();
+                let px = match size {
+                    s if s <= 24.0 => t.font_size_sm,
+                    s if s <= 40.0 => t.font_size,
+                    s => s * 0.4,
+                };
+                let text = ui.widget_text(letters).text_px(px);
                 text.text_color(t.muted_foreground);
                 ui.ctx.tree.close();
             }

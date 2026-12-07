@@ -3,7 +3,7 @@
 use std::fmt::Display;
 use std::ops::Range;
 
-use super::toggle::{Face, INSET};
+use super::toggle::Face;
 use super::{Element, IconName, Response, Size, Ui, Widget};
 use crate::element::Content;
 use crate::id::Id;
@@ -20,6 +20,8 @@ struct Roving {
     pressed: Option<Id>,
     /// The toggle Tab stops at, `None` before the group was first declared.
     stop: Option<Id>,
+    /// How many toggles the previous pass declared, enabled or not.
+    count: usize,
 }
 
 /// What the application keeps: one value or none, or several in the order they were pressed.
@@ -61,6 +63,8 @@ pub struct ToggleGroupUi<'u, 'a, 'v, V> {
     size: Size,
     changed: bool,
     roving: Box<Roving>,
+    /// The items declared so far.
+    count: usize,
 }
 
 /// One toggle of a group, declared with [`ToggleGroupUi::item`] and set up through
@@ -251,14 +255,12 @@ impl<'a, V: PartialEq> ToggleGroup<'_, 'a, V> {
         let ui = self.ui;
         let t = ui.ctx.theme;
         let height = self.size.height(&t);
-        // With a border the toggles sit inside it; without, they stand side by side.
-        let style = match self.outline {
-            true => {
-                let style = Style::row().h(height).p(INSET).gap(2).items_stretch();
-                style.border(1, t.border_strong).rounded(t.radius)
-            }
-            false => Style::row().gap(2),
-        };
+        // As shadcn/ui's: the toggles side by side, the group rounding the ends; with a border,
+        // the toggles sit inside it with lines between them.
+        let mut style = Style::row().h(height).items_stretch().rounded(t.radius);
+        if self.outline {
+            style = style.border(1, t.border).p(1);
+        }
         let node = ui.open(style, Content::Box);
         let id = ui.next_id(super::Kind::Container);
         let key = id.with("roving");
@@ -282,14 +284,17 @@ impl<'a, V: PartialEq> ToggleGroup<'_, 'a, V> {
             size: self.size,
             changed: false,
             roving,
+            count: 0,
         };
         f(&mut group);
         let ToggleGroupUi {
             ui,
             changed,
-            roving,
+            mut roving,
+            count,
             ..
         } = group;
+        roving.count = count;
         let frame = ui.ctx.frames;
         ui.ctx.locals.insert(key, (roving as Box<dyn std::any::Any>, frame));
         ui.ctx.tree.close();
@@ -314,6 +319,14 @@ impl<'a, 'v, V: PartialEq> ToggleGroupUi<'_, 'a, 'v, V> {
     /// # });
     /// ```
     pub fn item(&mut self, value: V, text: impl Display) -> Element<'_, 'a, ToggleItem<'_, 'v, V>> {
+        let index = self.count;
+        if self.outline && index > 0 {
+            let line = Style::default().w(1).h_fill().bg(self.ui.ctx.theme.border);
+            self.ui.leaf(line, (0.0, 0.0), Content::Box);
+        }
+        self.count += 1;
+        // The last of the previous pass, which is this pass's unless toggles came or went.
+        let ends = (index == 0, index + 1 == self.roving.count);
         let text = self.ui.push_text(text);
         let item = ToggleItem {
             chosen: &mut *self.chosen,
@@ -324,9 +337,10 @@ impl<'a, 'v, V: PartialEq> ToggleGroupUi<'_, 'a, 'v, V> {
                 text,
                 icon: None,
                 icon_only: false,
-                outline: false,
+                outline: self.outline,
                 size: self.size,
-                inside: self.outline,
+                inside: true,
+                ends,
                 tab_stop: true,
             },
         };

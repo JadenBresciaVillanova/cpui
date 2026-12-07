@@ -1,6 +1,8 @@
 use std::fmt::Display;
 use std::ops::Range;
 
+use cpui_render::{Font, FontWeight};
+
 use super::collapsible::REVEAL;
 use super::{Element, Kind, Response, Ui, Widget};
 use crate::element::Content;
@@ -112,7 +114,8 @@ impl<V: PartialEq + Clone, T: Display> Widget for Tabs<'_, V, T> {
         ui.interactive(id, node);
         let mut chosen = None;
         ui.nested(id, |ui| {
-            let inset = if line { t.spacing * 1.5 } else { 0.0 };
+            // As shadcn/ui's, the line runs under the whole tab.
+            let inset = 0.0;
             let selected =
                 current.map(|i| ui.nested(id.with(("key", i)), |ui| ui.peek_id(Kind::Button)));
             let at = selected.and_then(|item| slide(ui, id, item, pad, inset));
@@ -127,7 +130,8 @@ impl<V: PartialEq + Clone, T: Display> Widget for Tabs<'_, V, T> {
                 };
                 ui.leaf(mark, (0.0, 0.0), Content::Box);
             }
-            ui.open(Style::row().h_fill().gap(4).items_stretch(), Content::Box);
+            let gap = if line { 4.0 } else { 0.0 };
+            ui.open(Style::row().h_fill().gap(gap).items_stretch(), Content::Box);
             for (i, (_, label)) in tabs.iter().enumerate() {
                 let text = ui.push_text(label);
                 let look = (Some(i) == current, line, slides);
@@ -173,9 +177,11 @@ pub(super) fn slide(
     Some((x, w, rect.h))
 }
 
-/// The raised card that marks the selected item on a muted track.
+/// The raised card that marks the selected item on a muted track, rounded as shadcn/ui's
+/// `rounded-md`.
 pub(super) fn card(t: &Theme) -> Style {
-    Style::default().bg(t.surface).rounded(t.radius_sm).shadow(4, 1, t.shadow)
+    let radius = (t.radius - 2.0).max(0.0);
+    Style::default().bg(t.surface).rounded(radius).shadow(4, 1, t.shadow)
 }
 
 /// One tab. Its own fill or line shows only until the list's mark `slides`: in the first frame,
@@ -187,12 +193,14 @@ fn tab(ui: &mut Ui<'_>, text: Range<u32>, (active, line, slides): (bool, bool, b
     let t = ui.ctx.theme;
     let on = ui.ctx.animate(id, 0, if active { 1.0 } else { 0.0 });
     let hover = ui.ctx.animate(id, 1, if response.hovered { 1.0 } else { 0.0 });
-    let mut style = Style::row().px(t.spacing * 1.5).center();
+    // shadcn/ui's: 6 px inside a 1 px border.
+    let px = t.spacing * 0.75 + 1.0;
+    let mut style = Style::row().px(px).center();
     if line {
         // Equal padding above the line keeps the text centered.
-        style = Style::column().px(t.spacing * 1.5).pt(LINE).items_center();
+        style = Style::column().px(px).pt(LINE).items_center();
     } else if !slides {
-        style = style.rounded(t.radius_sm).bg(t.surface.alpha(on));
+        style = style.rounded((t.radius - 2.0).max(0.0)).bg(t.surface.alpha(on));
         if on > 0.0 {
             style = style.shadow(4, 1, t.shadow.alpha(t.shadow.a * on));
         }
@@ -201,10 +209,13 @@ fn tab(ui: &mut Ui<'_>, text: Range<u32>, (active, line, slides): (bool, bool, b
     if !disabled {
         ui.ctx.widgets.push((id, node));
     }
-    let color = t.muted_foreground.mix(t.foreground, hover).mix(t.foreground, on);
+    // shadcn/ui's: the foreground at 60%, all of it under the pointer or selected.
+    let rest = t.foreground.alpha(t.foreground.a * 0.6);
+    let color = rest.mix(t.foreground, hover.max(on));
+    let font = Font::ui(t.font_size).weight(FontWeight::MEDIUM);
     if line {
         ui.open(Style::row().h_fill().center(), Content::Box);
-        ui.text_leaf_range(text.clone(), t.font_size, color, false);
+        ui.font_leaf(text.clone(), font, color);
         ui.ctx.tree.close();
         let shown = if slides { 0.0 } else { on };
         let mark = Style::default()
@@ -214,7 +225,7 @@ fn tab(ui: &mut Ui<'_>, text: Range<u32>, (active, line, slides): (bool, bool, b
             .rounded(LINE / 2.0);
         ui.leaf(mark, (0.0, 0.0), Content::Box);
     } else {
-        ui.text_leaf_range(text.clone(), t.font_size, color, false);
+        ui.font_leaf(text.clone(), font, color);
     }
     ui.ctx.tree.close();
     let access = ui.describe(id, node, accesskit::Role::Tab);

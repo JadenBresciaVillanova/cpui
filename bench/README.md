@@ -61,6 +61,8 @@ cargo run --release -p cpui-web-bench --bin cpui-bench-native -- --scene compone
 cargo run --release -p cpui-web-bench --bin cpui-bench-native -- --scene components --rows 6 --snapshot components.png --theme cpui
 ```
 
+`npm run shots:components -- --scene controls` does both sides at once: it screenshots the built shadcn-svelte page, draws CPUI's, and writes them, their diff and the two side by side to `results/shots/`, with the share of pixels that differ. The `components` scene holds the widgets the benchmark scenes use, and `controls` the rest: checkboxes, radio groups, sliders, tabs, toggles, selects, text areas, alerts, avatars, keys, skeletons, separators and accordions, from shadcn-svelte's nova style in `src/lib/components/ui/`.
+
 ## Measure
 
 ```powershell
