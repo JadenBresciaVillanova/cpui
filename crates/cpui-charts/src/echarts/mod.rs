@@ -6,7 +6,8 @@
 //!
 //! Supported: title, legend, grid with category, value, log and time axes, and the line, bar,
 //! scatter, effect scatter, pie, heatmap (cartesian), candlestick, boxplot, funnel, gauge,
-//! radar, treemap, sunburst and sankey series. Other series and components are skipped.
+//! radar, treemap, sunburst and sankey series; matrices, with heatmaps, scatters and pies on
+//! them. Other series and components are skipped.
 //!
 //! # Examples
 //!
@@ -27,6 +28,7 @@ mod component;
 mod draw;
 mod interact;
 mod layout;
+mod matrix;
 mod number;
 mod other;
 mod pie;
@@ -104,12 +106,26 @@ impl Chart {
             ctx.fill_rect(rect, &bg);
         }
         let series = Series::collect(o);
+        // Matrices (z -50) go under everything else.
+        let matrices = matrix::Matrices::build(o, rect, &series);
+        matrices.paint(&mut ctx);
+        for kind in ["grid", "title", "legend"] {
+            for (i, opt) in o.get(kind).list().iter().enumerate() {
+                if let Some((cell, _)) = matrices.place(opt) {
+                    ctx.boxes.insert((kind, i), cell);
+                }
+            }
+        }
         let grids = cartesian::Grids::build(&mut ctx, o, &series);
         // In z order: axes and split lines (0), series (2–3), legend (4), title (6).
         grids.paint_axes(&mut ctx, o, false);
         let mut pies = Vec::new();
         for s in &series {
             if view.hidden(o, &s.name) {
+                continue;
+            }
+            if s.opt.get("coordinateSystem").str() == Some("matrix") && s.kind != "pie" {
+                matrices.paint_series(&mut ctx, o, s);
                 continue;
             }
             match s.kind.as_str() {
@@ -126,7 +142,7 @@ impl Chart {
             }
         }
         for s in pies {
-            pie::paint(&mut ctx, o, s);
+            pie::paint(&mut ctx, o, s, matrices.place(s.opt));
         }
         grids.paint_axes(&mut ctx, o, true);
         grids.paint_sliders(&mut ctx, o);

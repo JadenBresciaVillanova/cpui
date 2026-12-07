@@ -7,7 +7,7 @@
 
 use cpui_render::{Color, Path, Rect};
 
-use super::draw::{Align, Ctx, LineStyle, VAlign, radii};
+use super::draw::{Ctx, LineStyle, radii, text_anchor};
 use super::interact::{Hit, Shape};
 use super::layout;
 use super::style::{Fill, TextStyle, color_of, label_color};
@@ -589,7 +589,7 @@ pub fn paint(ctx: &mut Ctx<'_, '_>, o: &Value, s: &Series<'_>) {
             ..ctx.base
         }
         .with(&options);
-        labels.push((text, place(rect, position, distance), st));
+        labels.push((text, text_anchor(rect, position, distance), st));
     }
     for (text, (at, align, valign), st) in labels {
         ctx.text(&text, at, align, valign, &st);
@@ -607,36 +607,6 @@ fn merged(s: &Value, item: &Value, depth: f64, key: &str) -> Value {
         }
     }
     Value::Object(map)
-}
-
-/// Where zrender's `calculateTextPosition` puts a label at `position` of `rect`, `distance`
-/// away: the anchor and its alignment.
-fn place(rect: Rect, position: &str, distance: f32) -> ((f32, f32), Align, VAlign) {
-    let (x, y, w, h) = (rect.x, rect.y, rect.w, rect.h);
-    let (cx, cy) = (x + w / 2.0, y + h / 2.0);
-    match position {
-        "left" => ((x - distance, cy), Align::Right, VAlign::Middle),
-        "top" => ((cx, y - distance), Align::Center, VAlign::Bottom),
-        "bottom" => ((cx, y + h + distance), Align::Center, VAlign::Top),
-        "inside" => ((cx, cy), Align::Center, VAlign::Middle),
-        "insideLeft" => ((x + distance, cy), Align::Left, VAlign::Middle),
-        "insideRight" => ((x + w - distance, cy), Align::Right, VAlign::Middle),
-        "insideTop" => ((cx, y + distance), Align::Center, VAlign::Top),
-        "insideBottom" => ((cx, y + h - distance), Align::Center, VAlign::Bottom),
-        "insideTopLeft" => ((x + distance, y + distance), Align::Left, VAlign::Top),
-        "insideTopRight" => ((x + w - distance, y + distance), Align::Right, VAlign::Top),
-        "insideBottomLeft" => (
-            (x + distance, y + h - distance),
-            Align::Left,
-            VAlign::Bottom,
-        ),
-        "insideBottomRight" => (
-            (x + w - distance, y + h - distance),
-            Align::Right,
-            VAlign::Bottom,
-        ),
-        _ => ((x + w + distance, cy), Align::Left, VAlign::Middle),
-    }
 }
 
 #[cfg(test)]

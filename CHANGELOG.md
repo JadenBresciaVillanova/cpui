@@ -43,6 +43,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - The locales name pagination's Previous and Next, the breadcrumb's More button and the breadcrumb itself.
 - The bench's "more" page sets breadcrumbs, pagination, button groups and items beside shadcn-svelte's.
 - `ECharts` charts draw sankey series, laid out as `ECharts` lays them out: columns by depth with every node alignment, places relaxed towards linked nodes, levels, links colored by their source, target or a gradient, both orients, and labels over the nodes.
+- `ECharts` charts draw matrices: header trees, merged cells, the corner, cell and header styles and labels, and the heatmaps, scatters, pies, grids and titles laid out in their cells.
 
 ### Changed
 

@@ -31,14 +31,14 @@ The renderer is `crates/cpui-charts` (`echarts::Chart::parse(json)?.paint(frame,
 
 | Mismatch | Examples |
 |---|---|
-| under 1% | 77 |
-| under 2% | 104 |
-| under 5% | 153 |
-| under 10% | 188 |
-| under 20% | 228 |
+| under 1% | 81 |
+| under 2% | 110 |
+| under 5% | 160 |
+| under 10% | 194 |
+| under 20% | 233 |
 
-  The mean mismatch is 9.1%.
-- **Paint time:** median 0.5 ms, p90 3.9 ms.
+  The mean mismatch is 8.2%.
+- **Paint time:** median 0.55 ms, p90 3.8 ms.
   - The largest data sets take longer: candlestick-large (200k candles) 470 ms, scatter-large (2×1M points) 200 ms, bar-large (500k bars) 140 ms.
   - These are drawn through `Coverage`, which rasterizes a large-mode path in one pass.
   - Most of the remaining time goes to reading the option, which happens again on every paint.
@@ -54,6 +54,11 @@ The renderer is `crates/cpui-charts` (`echarts::Chart::parse(json)?.paint(frame,
   - Multiple grids and axes, referenced by index or id.
 - **Other series:** pie (rose, padAngle, borderRadius, outside labels with label lines), funnel, gauge, radar, treemap (squarified, levels, color mapping, upper labels, breadcrumb) and sunburst (levels, palette lift, visualMap).
 - **Sankey:** `sankeyLayout` ported step by step: depths by topological order with the left, right and justify alignments; breadths in proportion to the values; 32 rounds of relaxation and collision; links ordered by the node at their other end. Levels, link colors (source, target, gradient), both orients, and labels drawn above every node. The seven examples differ by 0.02–3.6%; what remains is label text, mostly fonts.
+- **Matrix:** the coordinate system and its component, as `MatrixModel` and `MatrixView` build them:
+  - Header trees with their leaves first, values made up for unnamed cells, and levels sized by `levelSize`; headers without data take the series' values.
+  - Merged cells (`mergeCells`) grown until no other merge cuts them; cell, header and corner styles, labels with `{name}`, `{value}` and `{coord}`, wrapping and truncation; borders and dividers drawn by z2 as zrender sorts them.
+  - Heatmaps, scatters and pies placed in cells, and grids and titles laid out in them (`coordinateSystem: 'matrix'`).
+  - Simple, covariance, pie, mini-bar-geo, correlation and graph differ by 0.01–2.9%. The worst left are mbti (48%, item decals and function labels), periodic-table and confusion (42% and 25%, custom series).
 - **Components:** title, legend and toolbox icons.
 - **visualMap:**
   - The continuous view: a gradient bar with its handles, their values and the ends' text, turned for each orient and side.
@@ -71,7 +76,7 @@ The renderer is `crates/cpui-charts` (`echarts::Chart::parse(json)?.paint(frame,
 The worst remaining examples fall into these groups:
 
 - Map, geo and SVG maps (`geo-*`, `map-*`): no geo or SVG map data.
-- Calendar, matrix, chord, themeRiver, parallel (partial), graph layouts (force and circular), tree, custom series (`renderItem` is a function and does not survive `getOption`), and flame graphs.
+- Calendar, chord, themeRiver, parallel (partial), graph layouts (force and circular), tree, custom series (`renderItem` is a function and does not survive `getOption`), and flame graphs.
 - Rotated text in series labels: radial sunburst labels, rotated bar and pie labels.
 - Function formatters, decals and patterns (`pie-pattern`), the brush component, and vertical sliders.
 - Labels' halo: zrender outlines outside labels in the background color.

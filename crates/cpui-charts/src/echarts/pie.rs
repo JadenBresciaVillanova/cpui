@@ -13,15 +13,31 @@ use crate::json::Value;
 
 /// The center and radii of a circular series in `ctx.rect`.
 pub fn circle(ctx: &Ctx<'_, '_>, s: &Value, default_radius: [&str; 2]) -> ((f32, f32), [f32; 2]) {
-    let view = layout::rect(s, ctx.rect, [0.0; 4]);
+    circle_in(ctx.rect, None, s, default_radius)
+}
+
+/// The center and radii of a circular series laid out in `container`, centered at `at` when
+/// a coordinate system puts it there, as a matrix puts a pie in the cell its `center` names.
+pub fn circle_in(
+    container: Rect,
+    at: Option<(f32, f32)>,
+    s: &Value,
+    default_radius: [&str; 2],
+) -> ((f32, f32), [f32; 2]) {
+    let view = layout::rect(s, container, [0.0; 4]);
     let view = if view.w > 0.0 && view.h > 0.0 {
         view
     } else {
-        ctx.rect
+        container
     };
     let c = s.get("center");
-    let cx = percent(c.at(0), f64::from(view.w)).unwrap_or(f64::from(view.w) / 2.0) as f32 + view.x;
-    let cy = percent(c.at(1), f64::from(view.h)).unwrap_or(f64::from(view.h) / 2.0) as f32 + view.y;
+    let (cx, cy) = at.unwrap_or_else(|| {
+        let (w, h) = (f64::from(view.w), f64::from(view.h));
+        (
+            percent(c.at(0), w).unwrap_or(w / 2.0) as f32 + view.x,
+            percent(c.at(1), h).unwrap_or(h / 2.0) as f32 + view.y,
+        )
+    });
     let size = f64::from(view.w.min(view.h)) / 2.0;
     let r = s.get("radius");
     let (r0, r1) = match r {
@@ -66,8 +82,17 @@ struct Slot {
     fill: Fill,
 }
 
-pub fn paint(ctx: &mut Ctx<'_, '_>, o: &Value, s: &Series<'_>) {
-    let ((cx, cy), [r0, r1]) = circle(ctx, s.opt, ["0", "50%"]);
+/// Draws a pie, in the box `place` gives when a coordinate system lays it out.
+pub fn paint(
+    ctx: &mut Ctx<'_, '_>,
+    o: &Value,
+    s: &Series<'_>,
+    place: Option<(Rect, Option<(f32, f32)>)>,
+) {
+    let ((cx, cy), [r0, r1]) = match place {
+        Some((container, at)) => circle_in(container, at, s.opt, ["0", "50%"]),
+        None => circle(ctx, s.opt, ["0", "50%"]),
+    };
     let values: Vec<f64> = s
         .data
         .iter()

@@ -234,6 +234,9 @@ pub struct Ctx<'f, 'a> {
     pub path: Path,
     pub view: super::interact::View,
     pub out: super::interact::Layout,
+    /// The boxes components laid out by a coordinate system sit in, by kind and index: a grid
+    /// in a matrix cell, for one.
+    pub boxes: std::collections::HashMap<(&'static str, usize), Rect>,
 }
 
 impl<'f, 'a> Ctx<'f, 'a> {
@@ -246,7 +249,14 @@ impl<'f, 'a> Ctx<'f, 'a> {
             path: Path::new(),
             view: super::interact::View::default(),
             out: super::interact::Layout::default(),
+            boxes: std::collections::HashMap::new(),
         }
+    }
+
+    /// The box component `kind` number `i` is laid out in: its cell when a coordinate system
+    /// places it, else the chart.
+    pub fn container(&self, kind: &'static str, i: usize) -> Rect {
+        self.boxes.get(&(kind, i)).copied().unwrap_or(self.rect)
     }
 
     pub fn clip(&self) -> Rect {
@@ -674,6 +684,36 @@ pub fn union(a: Rect, b: Rect) -> Rect {
         a.right().max(b.right()) - x,
         a.bottom().max(b.bottom()) - y,
     )
+}
+
+/// Where zrender's `calculateTextPosition` puts a label at `position` of `rect`, `distance`
+/// away: the anchor and its alignment. Other positions are `right`.
+pub fn text_anchor(rect: Rect, position: &str, distance: f32) -> ((f32, f32), Align, VAlign) {
+    let (x, y, w, h) = (rect.x, rect.y, rect.w, rect.h);
+    let (cx, cy) = (x + w / 2.0, y + h / 2.0);
+    match position {
+        "left" => ((x - distance, cy), Align::Right, VAlign::Middle),
+        "top" => ((cx, y - distance), Align::Center, VAlign::Bottom),
+        "bottom" => ((cx, y + h + distance), Align::Center, VAlign::Top),
+        "inside" => ((cx, cy), Align::Center, VAlign::Middle),
+        "insideLeft" => ((x + distance, cy), Align::Left, VAlign::Middle),
+        "insideRight" => ((x + w - distance, cy), Align::Right, VAlign::Middle),
+        "insideTop" => ((cx, y + distance), Align::Center, VAlign::Top),
+        "insideBottom" => ((cx, y + h - distance), Align::Center, VAlign::Bottom),
+        "insideTopLeft" => ((x + distance, y + distance), Align::Left, VAlign::Top),
+        "insideTopRight" => ((x + w - distance, y + distance), Align::Right, VAlign::Top),
+        "insideBottomLeft" => (
+            (x + distance, y + h - distance),
+            Align::Left,
+            VAlign::Bottom,
+        ),
+        "insideBottomRight" => (
+            (x + w - distance, y + h - distance),
+            Align::Right,
+            VAlign::Bottom,
+        ),
+        _ => ((x + w + distance, cy), Align::Left, VAlign::Middle),
+    }
 }
 
 /// zrender's `subPixelOptimize`: puts a line of `width` on whole or half pixels so it is crisp.

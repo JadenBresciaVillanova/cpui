@@ -18,7 +18,7 @@ pub fn deselected(o: &Value, name: &str) -> bool {
 }
 
 pub fn title(ctx: &mut Ctx<'_, '_>, o: &Value) {
-    for t in o.get("title").list() {
+    for (ti, t) in o.get("title").list().iter().enumerate() {
         if t.get("show").bool() == Some(false) {
             continue;
         }
@@ -55,7 +55,7 @@ pub fn title(ctx: &mut Ctx<'_, '_>, o: &Value) {
         let h = th + if sub.is_empty() { 0.0 } else { gap + sh };
         let pad = padding(t.get("padding"));
         let size = (w + pad[1] + pad[3], h + pad[0] + pad[2]);
-        let (x, y) = place(t, size, ctx.rect);
+        let (x, y) = place(t, size, ctx.container("title", ti));
         if let Some(bg) = Fill::of(t.get("backgroundColor")) {
             ctx.fill_rect(Rect::new(x, y, size.0, size.1), &bg);
         }
@@ -114,7 +114,6 @@ pub fn legend(ctx: &mut Ctx<'_, '_>, o: &Value, series: &[Series<'_>]) {
                     names.push(s.name.clone());
                 }
             }
-            names.dedup();
             names
         } else {
             l.get("data")
@@ -123,6 +122,9 @@ pub fn legend(ctx: &mut Ctx<'_, '_>, o: &Value, series: &[Series<'_>]) {
                 .filter_map(|d| d.text().or_else(|| d.get("name").text()))
                 .collect()
         };
+        // `LegendModel._updateData`: a name repeated anywhere is one item, where it first came.
+        let mut seen = std::collections::HashSet::new();
+        let names: Vec<String> = names.into_iter().filter(|n| seen.insert(n.clone())).collect();
         let mut entries = Vec::new();
         for name in names {
             let on = !ctx.view.hidden(o, &name);

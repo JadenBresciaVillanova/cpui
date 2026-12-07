@@ -330,10 +330,9 @@ impl<'o> Grids<'o> {
         let view = ctx.view.clone();
         g.map_series(series, |s| view.hidden(o, &s.name));
         g.make_scales();
-        let container = ctx.rect;
         for gi in 0..g.opts.len().max(1) {
             let opt = g.opts.get(gi).copied().unwrap_or(&Value::Null);
-            let rect = layout::rect(opt, container, [0.0; 4]);
+            let rect = layout::rect(opt, ctx.container("grid", gi), [0.0; 4]);
             g.rects.push(rect);
             g.layout_grid(ctx, gi, rect);
         }
@@ -968,9 +967,10 @@ impl<'o> Grids<'o> {
             } else {
                 let ob = opt.get("outerBounds");
                 let ob = if ob.is_null() { &Value::Null } else { ob };
-                let mut r = layout::rect(ob, ctx.rect, [0.0; 4]);
+                let container = ctx.container("grid", gi);
+                let mut r = layout::rect(ob, container, [0.0; 4]);
                 if ob.is_null() {
-                    r = ctx.rect;
+                    r = container;
                 }
                 r
             };
@@ -2706,6 +2706,20 @@ fn paint_scatter(
     ya: &Axis<'_>,
     clip: Rect,
 ) {
+    let at: Vec<Option<(f32, f32)>> = (m.pts.iter())
+        .map(|p| (!p[0].is_nan() && !p[1].is_nan()).then(|| (xa.px(p[0]), ya.px(p[1]))))
+        .collect();
+    scatter_at(ctx, o, s, &at, clip);
+}
+
+/// Draws a scatter series' symbols at `at`, in pixels, one for each item.
+pub(crate) fn scatter_at(
+    ctx: &mut Ctx<'_, '_>,
+    o: &Value,
+    s: &Series<'_>,
+    at: &[Option<(f32, f32)>],
+    clip: Rect,
+) {
     let kind = s.opt.get("symbol").str().unwrap_or("circle");
     let size = symbol_size(s.opt.get("symbolSize"), 10.0);
     let item_style = s.opt.get("itemStyle");
@@ -2718,11 +2732,7 @@ fn paint_scatter(
         // Small symbols in large mode are squares, in one path.
         let mut cov = Coverage::new(clip, ctx.frame.scale());
         let (hw, hh) = (size.0 / 2.0, size.1 / 2.0);
-        for p in &m.pts {
-            if p[0].is_nan() || p[1].is_nan() {
-                continue;
-            }
-            let (x, y) = (xa.px(p[0]), ya.px(p[1]));
+        for &(x, y) in at.iter().flatten() {
             cov.rect(x - hw, y - hh, x + hw, y + hh);
         }
         let c = s.color.color();
@@ -2736,11 +2746,10 @@ fn paint_scatter(
         );
         return;
     }
-    for (i, p) in m.pts.iter().enumerate() {
-        if p[0].is_nan() || p[1].is_nan() {
+    for (i, p) in at.iter().enumerate() {
+        let Some(at) = *p else {
             continue;
-        }
-        let at = (xa.px(p[0]), ya.px(p[1]));
+        };
         if at.0 < clip.x - 0.5
             || at.0 > clip.right() + 0.5
             || at.1 < clip.y - 0.5
