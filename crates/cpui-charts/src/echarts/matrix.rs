@@ -1216,7 +1216,7 @@ impl<'o> Matrices<'o> {
             return;
         };
         match s.kind.as_str() {
-            "heatmap" => heatmap(ctx, o, s, m),
+            "heatmap" => heatmap_cells(ctx, o, s, |i| m.item_layout(s, i)),
             "scatter" | "effectScatter" => {
                 let at: Vec<Option<(f32, f32)>> = (0..s.data.len())
                     .map(|i| m.item_layout(s, i).map(|r| (r.x + r.w / 2.0, r.y + r.h / 2.0)))
@@ -1241,12 +1241,18 @@ fn index_of(opts: &[Value], opt: &Value) -> Option<usize> {
     (i >= 0.0 && (i as usize) < opts.len()).then_some(i as usize)
 }
 
-/// A heatmap on a matrix: each item fills the cell it names, merged cells included.
-fn heatmap(ctx: &mut Ctx<'_, '_>, o: &Value, s: &Series<'_>, m: &Matrix<'_>) {
+/// A heatmap on a matrix or a calendar: each item fills the rectangle `layout` gives it, a
+/// cell, merged cells included, or a day.
+pub(crate) fn heatmap_cells(
+    ctx: &mut Ctx<'_, '_>,
+    o: &Value,
+    s: &Series<'_>,
+    layout: impl Fn(usize) -> Option<Rect>,
+) {
     let visual = VisualMap::of(o, s.index);
     let style = s.opt.get("itemStyle");
     for (i, d) in s.data.iter().enumerate() {
-        let Some(r) = m.item_layout(s, i) else {
+        let Some(r) = layout(i) else {
             continue;
         };
         let own = d.item.map_or(&NONE, |it| it.get("itemStyle"));

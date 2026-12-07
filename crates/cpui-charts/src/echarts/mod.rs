@@ -6,8 +6,8 @@
 //!
 //! Supported: title, legend, grid with category, value, log and time axes, and the line, bar,
 //! scatter, effect scatter, pie, heatmap (cartesian), candlestick, boxplot, funnel, gauge,
-//! radar, treemap, sunburst and sankey series; matrices, with heatmaps, scatters and pies on
-//! them. Other series and components are skipped.
+//! radar, treemap, sunburst and sankey series; matrices and calendars, with heatmaps, scatters
+//! and pies on them. Other series and components are skipped.
 //!
 //! # Examples
 //!
@@ -23,6 +23,7 @@
 //! });
 //! ```
 
+mod calendar;
 mod cartesian;
 mod component;
 mod draw;
@@ -109,9 +110,12 @@ impl Chart {
         // Matrices (z -50) go under everything else.
         let matrices = matrix::Matrices::build(o, rect, &series);
         matrices.paint(&mut ctx);
+        // Calendars (z 2) draw their days under the series and their lines and names over.
+        let calendars = calendar::Calendars::build(o, rect);
+        calendars.paint_days(&mut ctx);
         for kind in ["grid", "title", "legend"] {
             for (i, opt) in o.get(kind).list().iter().enumerate() {
-                if let Some((cell, _)) = matrices.place(opt) {
+                if let Some((cell, _)) = matrices.place(opt).or_else(|| calendars.place(opt)) {
                     ctx.boxes.insert((kind, i), cell);
                 }
             }
@@ -128,6 +132,10 @@ impl Chart {
                 matrices.paint_series(&mut ctx, o, s);
                 continue;
             }
+            if calendars.claims(s.opt) && s.kind != "pie" {
+                calendars.paint_series(&mut ctx, o, s);
+                continue;
+            }
             match s.kind.as_str() {
                 "line" | "bar" | "scatter" | "effectScatter" | "heatmap" | "candlestick" | "k"
                 | "boxplot" | "pictorialBar" => grids.paint_series(&mut ctx, o, s, &series),
@@ -142,8 +150,14 @@ impl Chart {
             }
         }
         for s in pies {
-            pie::paint(&mut ctx, o, s, matrices.place(s.opt));
+            let place = matrices.place(s.opt).or_else(|| calendars.place(s.opt));
+            // A pie on a day out of its calendar's range has no center.
+            if place.is_none() && calendars.claims(s.opt) {
+                continue;
+            }
+            pie::paint(&mut ctx, o, s, place);
         }
+        calendars.paint_over(&mut ctx);
         grids.paint_axes(&mut ctx, o, true);
         grids.paint_sliders(&mut ctx, o);
         visualmap::paint(&mut ctx, o);

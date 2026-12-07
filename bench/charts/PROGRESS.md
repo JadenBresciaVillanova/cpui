@@ -31,14 +31,14 @@ The renderer is `crates/cpui-charts` (`echarts::Chart::parse(json)?.paint(frame,
 
 | Mismatch | Examples |
 |---|---|
-| under 1% | 81 |
-| under 2% | 110 |
-| under 5% | 160 |
-| under 10% | 194 |
-| under 20% | 233 |
+| under 1% | 86 |
+| under 2% | 116 |
+| under 5% | 168 |
+| under 10% | 203 |
+| under 20% | 237 |
 
-  The mean mismatch is 8.2%.
-- **Paint time:** median 0.55 ms, p90 3.8 ms.
+  The mean mismatch is 7.4%.
+- **Paint time:** median 0.6 ms, p90 3.9 ms.
   - The largest data sets take longer: candlestick-large (200k candles) 470 ms, scatter-large (2×1M points) 200 ms, bar-large (500k bars) 140 ms.
   - These are drawn through `Coverage`, which rasterizes a large-mode path in one pass.
   - Most of the remaining time goes to reading the option, which happens again on every paint.
@@ -59,6 +59,7 @@ The renderer is `crates/cpui-charts` (`echarts::Chart::parse(json)?.paint(frame,
   - Merged cells (`mergeCells`) grown until no other merge cuts them; cell, header and corner styles, labels with `{name}`, `{value}` and `{coord}`, wrapping and truncation; borders and dividers drawn by z2 as zrender sorts them.
   - Heatmaps, scatters and pies placed in cells, and grids and titles laid out in them (`coordinateSystem: 'matrix'`).
   - Simple, covariance, pie, mini-bar-geo, correlation and graph differ by 0.01–2.9%. The worst left are mbti (48%, item decals and function labels), periodic-table and confusion (42% and 25%, custom series).
+- **Calendar:** `Calendar` and `CalendarView` ported: ranges of a year, a month, a day or two dates; weeks in columns or rows from `firstDay`, cells sized by `cellSize` or shared out of the box; the lines between months and along the edges; the year, month and day names with their formatters and positions. Heatmaps fill the days less half the border, scatters sit at their centers, and pies are centered on the day their `center` names. Six of the nine examples differ by under 1.1%; effectscatter (9%) has `symbolSize` functions and ripples.
 - **Components:** title, legend and toolbox icons.
 - **visualMap:**
   - The continuous view: a gradient bar with its handles, their values and the ends' text, turned for each orient and side.
@@ -76,7 +77,7 @@ The renderer is `crates/cpui-charts` (`echarts::Chart::parse(json)?.paint(frame,
 The worst remaining examples fall into these groups:
 
 - Map, geo and SVG maps (`geo-*`, `map-*`): no geo or SVG map data.
-- Calendar, chord, themeRiver, parallel (partial), graph layouts (force and circular), tree, custom series (`renderItem` is a function and does not survive `getOption`), and flame graphs.
+- Chord, themeRiver, parallel (partial), graph layouts (force and circular), tree, custom series (`renderItem` is a function and does not survive `getOption`), and flame graphs.
 - Rotated text in series labels: radial sunburst labels, rotated bar and pie labels.
 - Function formatters, decals and patterns (`pie-pattern`), the brush component, and vertical sliders.
 - Labels' halo: zrender outlines outside labels in the background color.
