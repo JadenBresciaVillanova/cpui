@@ -37,6 +37,7 @@ mod sunburst;
 mod symbol;
 mod time;
 mod treemap;
+mod visualmap;
 
 use std::collections::HashMap;
 
@@ -127,6 +128,7 @@ impl Chart {
         }
         grids.paint_axes(&mut ctx, o, true);
         grids.paint_sliders(&mut ctx, o);
+        visualmap::paint(&mut ctx, o);
         component::legend(&mut ctx, o, &series);
         component::title(&mut ctx, o);
         component::toolbox(&mut ctx, o);

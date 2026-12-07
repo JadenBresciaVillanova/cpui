@@ -58,7 +58,7 @@ struct Ring {
     unit: f32,
     dir: f32,
     tree_height: usize,
-    visual: Option<super::component::VisualMap>,
+    visual: Option<super::visualmap::VisualMap>,
 }
 
 pub fn paint(ctx: &mut Ctx<'_, '_>, o: &Value, s: &Series<'_>) {
@@ -88,7 +88,7 @@ pub fn paint(ctx: &mut Ctx<'_, '_>, o: &Value, s: &Series<'_>) {
             1.0
         },
         tree_height,
-        visual: super::component::VisualMap::of(o, s.index),
+        visual: super::visualmap::VisualMap::of(o, s.index),
     };
     let start = -(opt.get("startAngle").num().unwrap_or(90.0) as f32).to_radians();
     let mut names: Vec<String> = Vec::new();

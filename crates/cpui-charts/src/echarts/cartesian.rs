@@ -416,7 +416,7 @@ impl<'o> Grids<'o> {
         let axis = if m.horizontal { m.ya } else { m.xa };
         let band = base_axis.band();
         let by_data = s.opt.get("colorBy").str() == Some("data");
-        let visual = super::component::VisualMap::of(o, s.index);
+        let visual = super::visualmap::VisualMap::of(o, s.index);
         let size = symbol_size(
             s.opt.get("symbolSize"),
             if s.kind == "line" { 4.0 } else { 10.0 },
@@ -454,7 +454,9 @@ impl<'o> Grids<'o> {
             {
                 color = c;
             }
-            if let Some(c) = visual.as_ref().and_then(|vm| vm.color(&s.data[i].cells)) {
+            if let Some(c) =
+                visual.as_ref().and_then(|vm| vm.recolor(&s.data[i].cells, Some(color)))
+            {
                 color = c;
             }
             let shape = match s.kind.as_str() {
@@ -1624,7 +1626,7 @@ impl<'o> Grids<'o> {
             return;
         }
         let label = s.opt.get("label");
-        let visual = super::component::VisualMap::of(o, s.index);
+        let visual = super::visualmap::VisualMap::of(o, s.index);
         let mut texts: Vec<PlacedText> = Vec::new();
         for (i, p) in m.pts.iter().enumerate() {
             let (b, v) = if m.horizontal {
@@ -1666,7 +1668,9 @@ impl<'o> Grids<'o> {
                 s.color.clone()
             };
             // The visual map colors items before their own styles do.
-            if let Some(c) = visual.as_ref().and_then(|vm| vm.color(&s.data[i].cells)) {
+            if let Some(c) =
+                visual.as_ref().and_then(|vm| vm.recolor(&s.data[i].cells, Some(fill.color())))
+            {
                 fill = Fill::Solid(c);
             }
             if let Some(f) = Fill::of(own.get("color")) {
@@ -2691,7 +2695,7 @@ fn paint_scatter(
     let by_data = s.opt.get("colorBy").str() == Some("data");
     let bw = item_style.get("borderWidth").num().unwrap_or(0.0) as f32;
     let bc = color_of(item_style.get("borderColor"));
-    let visual = super::component::VisualMap::of(o, s.index);
+    let visual = super::visualmap::VisualMap::of(o, s.index);
     if is_large(s, 2000.0) && visual.is_none() && size.0 < 4.0 && size.1 < 4.0 {
         // Small symbols in large mode are squares, in one path.
         let mut cov = Coverage::new(clip, ctx.frame.scale());
@@ -2735,13 +2739,18 @@ fn paint_scatter(
         if let Some(f) = item.and_then(|it| Fill::of(it.path(&["itemStyle", "color"]))) {
             fill = f;
         }
-        if let Some(c) = visual.as_ref().and_then(|v| v.color(&s.data[i].cells)) {
+        if let Some(c) =
+            visual.as_ref().and_then(|v| v.recolor(&s.data[i].cells, Some(fill.color())))
+        {
             fill = Fill::Solid(c);
         }
-        let own_size = item
+        let mut own_size = item
             .map(|it| it.get("symbolSize"))
             .filter(|v| !v.is_null())
             .map_or(size, |v| symbol_size(v, size.0));
+        if let Some(d) = visual.as_ref().and_then(|v| v.size(&s.data[i].cells)) {
+            own_size = (d, d);
+        }
         let own_kind = item.and_then(|it| it.get("symbol").str()).unwrap_or(kind);
         let border = LineStyle::solid(bc.unwrap_or(fill.color()), bw);
         symbol::draw(
@@ -2765,17 +2774,18 @@ fn paint_heatmap(
     ya: &Axis<'_>,
     clip: Rect,
 ) {
-    let visual = super::component::VisualMap::of(o, s.index);
+    let visual = super::visualmap::VisualMap::of(o, s.index);
     let (w, h) = (xa.band(), ya.band());
     for (i, p) in m.pts.iter().enumerate() {
         if p[0].is_nan() || p[1].is_nan() {
             continue;
         }
         let (cx, cy) = (xa.px(p[0]), ya.px(p[1]));
+        let base = s.color.color();
         let color = visual
             .as_ref()
-            .and_then(|v| v.color(&s.data[i].cells))
-            .unwrap_or(s.color.color());
+            .and_then(|v| v.recolor(&s.data[i].cells, Some(base)))
+            .unwrap_or(base);
         let r = Rect::new(cx - w / 2.0, cy - h / 2.0, w, h);
         ctx.fill_rect(r.intersect(clip), &Fill::Solid(color));
         let bw = s.opt.path(&["itemStyle", "borderWidth"]).num().unwrap_or(0.0) as f32;

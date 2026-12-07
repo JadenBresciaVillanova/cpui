@@ -31,13 +31,13 @@ The renderer is `crates/cpui-charts` (`echarts::Chart::parse(json)?.paint(frame,
 
 | Mismatch | Examples |
 |---|---|
-| under 1% | 70 |
-| under 2% | 93 |
-| under 5% | 141 |
-| under 10% | 180 |
-| under 20% | 220 |
+| under 1% | 73 |
+| under 2% | 96 |
+| under 5% | 144 |
+| under 10% | 182 |
+| under 20% | 222 |
 
-  The mean mismatch is 10.3%.
+  The mean mismatch is 10.0%.
 - **Paint time:** median 0.4 ms, p90 3.6 ms.
   - The largest data sets take longer: candlestick-large (200k candles) 470 ms, scatter-large (2×1M points) 200 ms, bar-large (500k bars) 140 ms.
   - These are drawn through `Coverage`, which rasterizes a large-mode path in one pass.
@@ -53,7 +53,11 @@ The renderer is `crates/cpui-charts` (`echarts::Chart::parse(json)?.paint(frame,
   - `dataZoom` windows (filter mode) and horizontal sliders with their data shadow.
   - Multiple grids and axes, referenced by index or id.
 - **Other series:** pie (rose, padAngle, borderRadius, outside labels with label lines), funnel, gauge, radar, treemap (squarified, levels, color mapping, upper labels, breadcrumb) and sunburst (levels, palette lift, visualMap).
-- **Components:** title, legend, toolbox icons, and visualMap colors (continuous and piecewise) on bars, scatter, heatmaps and sunbursts.
+- **Components:** title, legend and toolbox icons.
+- **visualMap:**
+  - The continuous view: a gradient bar with its handles, their values and the ends' text, turned for each orient and side.
+  - The piecewise view: pieces, categories or split extents, with their labels or the ends' text.
+  - Colors, lightness, opacity and symbol sizes on bars, scatter, heatmaps and sunbursts, from every map that targets a series. Pieces are sorted and their shared bounds settled as `reformIntervals` does it.
 - **Data:**
   - `series.data`, datasets (header rows, objects, `seriesLayoutBy`), `encode`, and flat typed arrays.
   - Datasets by `datasetId`; the `filter` and `sort` transforms, and `ecStat:regression` with its formula label.
@@ -67,7 +71,8 @@ The worst remaining examples fall into these groups:
 - Map, geo and SVG maps (`geo-*`, `map-*`): no geo or SVG map data.
 - Calendar, matrix, sankey, chord, themeRiver, parallel (partial), graph layouts (force and circular), tree, custom series (`renderItem` is a function and does not survive `getOption`), and flame graphs.
 - Rotated text in series labels: radial sunburst labels, rotated bar and pie labels.
-- Function formatters, decals and patterns (`pie-pattern`), the visualMap and brush components, and vertical sliders.
+- Function formatters, decals and patterns (`pie-pattern`), the brush component, and vertical sliders.
+- visualMap colors along a line or area (the piecewise gradient of `line-aqi` and `area-pieces`).
 - Labels' halo: zrender outlines outside labels in the background color.
 - Screenshots taken mid-animation or on hover: for example, the treemap-simple breadcrumb shows the hovered node.
 

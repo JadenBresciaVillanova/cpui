@@ -385,7 +385,7 @@ fn visual<'o>(s: &'o Value, node: &mut Node<'o>, inherited: Option<Color>, light
                 0.5
             };
             if v.is_finite() {
-                Some(super::component::lerp_colors(&level_colors, t as f32))
+                Some(super::visualmap::lerp_colors(&level_colors, t as f32))
             } else {
                 base
             }

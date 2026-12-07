@@ -11,6 +11,41 @@ pub fn round(x: f64, precision: i32) -> f64 {
     format!("{x:.p$}").parse().unwrap_or(x)
 }
 
+/// `x.toFixed(precision)`: rounded as JavaScript rounds it, a tie away from zero where Rust's
+/// formatting would take the even digit.
+pub fn to_fixed(x: f64, precision: usize) -> String {
+    if !x.is_finite() || x.abs() >= 1e21 {
+        return js_number(x);
+    }
+    let p = precision.min(100);
+    // Enough further digits that a double's own error shows before them.
+    let s = format!("{:.*}", p + 25, x.abs());
+    let dot = s.find('.').unwrap_or(s.len());
+    let keep = if p == 0 { dot } else { dot + 1 + p };
+    let up = s[keep..].bytes().find(u8::is_ascii_digit).is_some_and(|d| d >= b'5');
+    let mut digits = s.as_bytes()[..keep].to_vec();
+    if up {
+        let mut i = digits.len();
+        loop {
+            if i == 0 {
+                digits.insert(0, b'1');
+                break;
+            }
+            i -= 1;
+            match digits[i] {
+                b'.' => continue,
+                b'9' => digits[i] = b'0',
+                d => {
+                    digits[i] = d + 1;
+                    break;
+                }
+            }
+        }
+    }
+    let text = String::from_utf8(digits).unwrap_or_default();
+    if x < 0.0 { format!("-{text}") } else { text }
+}
+
 /// The number of decimals `val` needs.
 pub fn precision(val: f64) -> i32 {
     if !val.is_finite() {
@@ -134,6 +169,19 @@ pub fn percent(v: &crate::json::Value, total: f64) -> Option<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn to_fixed_rounds_ties_up_as_javascript_does() {
+        assert_eq!(to_fixed(2.5, 0), "3");
+        assert_eq!(to_fixed(0.25, 1), "0.3");
+        assert_eq!(to_fixed(0.15, 1), "0.1");
+        assert_eq!(to_fixed(9.995, 2), "9.99");
+        assert_eq!(to_fixed(99.5, 0), "100");
+        assert_eq!(to_fixed(-0.4, 0), "-0");
+        assert_eq!(to_fixed(-0.0, 2), "0.00");
+        assert_eq!(to_fixed(1234.5678, 2), "1234.57");
+        assert_eq!(to_fixed(f64::INFINITY, 2), "Infinity");
+    }
 
     #[test]
     fn nice_numbers() {
