@@ -85,6 +85,8 @@ impl<A: App> Runner<A> {
         let shared = Shared {
             proxy,
             trace: std::env::var_os("CPUI_TRACE").is_some(),
+            #[cfg(not(target_arch = "wasm32"))]
+            frames: std::env::var_os("CPUI_FRAMES").is_some(),
             started: Instant::now(),
             app_id: options.app_id.take(),
         };

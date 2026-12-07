@@ -477,6 +477,8 @@ pub struct Context {
     pub(crate) text_requests: Vec<(Id, TextRequest)>,
     /// Canvas nodes declared to fill themselves with an opaque color.
     pub(crate) opaque: Vec<u32>,
+    /// Custom areas that redraw on every pointer move over them, not only on hover changes.
+    pub(crate) move_tracking: Vec<Id>,
     pub(crate) cmds: Vec<Cmd>,
     /// The paths of `Cmd::Path`.
     pub(crate) paths: cpui_render::PathList,
@@ -747,6 +749,7 @@ impl Context {
             offset_requests: Vec::new(),
             text_requests: Vec::new(),
             opaque: Vec::new(),
+            move_tracking: Vec::new(),
             cmds: Vec::new(),
             paths: cpui_render::PathList::default(),
             replay_path: None,
@@ -1192,6 +1195,7 @@ impl Context {
         self.snaps.clear();
         self.sticky.clear();
         self.opaque.clear();
+        self.move_tracking.clear();
         self.cmds.clear();
         self.paths.clear();
         self.runs.clear();

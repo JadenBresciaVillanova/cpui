@@ -503,6 +503,72 @@ impl Path {
         self
     }
 
+    /// The smallest box holding every point of the path, its curves' control points included;
+    /// `None` when it is empty.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui_render::{Path, Rect};
+    /// let mut path = Path::new();
+    /// path.move_to(10.0, 40.0).quad_to(30.0, 0.0, 50.0, 40.0);
+    /// assert_eq!(path.bounds(), Some(Rect::new(10.0, 0.0, 40.0, 40.0)));
+    /// assert_eq!(Path::new().bounds(), None);
+    /// ```
+    pub fn bounds(&self) -> Option<Rect> {
+        let mut points = self.points.iter();
+        let first = points.next()?;
+        let (mut x0, mut y0, mut x1, mut y1) = (first.x, first.y, first.x, first.y);
+        for p in points {
+            (x0, y0) = (x0.min(p.x), y0.min(p.y));
+            (x1, y1) = (x1.max(p.x), y1.max(p.y));
+        }
+        Some(Rect::new(x0, y0, x1 - x0, y1 - y0))
+    }
+
+    /// Moves every point through the affine transform `[a, b, c, d, e, f]`, as a canvas's
+    /// `transform` does: `(x, y)` becomes `(a·x + c·y + e, b·x + d·y + f)`. Curves stay exact.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui_render::{Path, Rect};
+    /// let mut path = Path::new();
+    /// path.move_to(0.0, 0.0).line_to(10.0, 0.0).line_to(10.0, 5.0).close();
+    /// // Twice as large, then 20 pixels right.
+    /// path.transform([2.0, 0.0, 0.0, 2.0, 20.0, 0.0]);
+    /// assert_eq!(path.bounds(), Some(Rect::new(20.0, 0.0, 20.0, 10.0)));
+    /// ```
+    pub fn transform(&mut self, [a, b, c, d, e, f]: [f32; 6]) -> &mut Self {
+        for p in &mut self.points {
+            let (x, y) = (p.x, p.y);
+            *p = Point::new(a * x + c * y + e, b * x + d * y + f);
+        }
+        self
+    }
+
+    /// Adds the subpaths of `other`; one left open there stays open here.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui_render::{Path, Rect};
+    /// let mut path = Path::new();
+    /// path.rounded_rect(Rect::new(0.0, 0.0, 10.0, 10.0), 0.0);
+    /// let mut dot = Path::new();
+    /// dot.rounded_rect(Rect::new(20.0, 0.0, 4.0, 4.0), 2.0);
+    /// path.append(&dot);
+    /// assert_eq!(path.bounds(), Some(Rect::new(0.0, 0.0, 24.0, 10.0)));
+    /// ```
+    pub fn append(&mut self, other: &Path) -> &mut Self {
+        self.verbs.extend_from_slice(&other.verbs);
+        self.points.extend_from_slice(&other.points);
+        if !other.verbs.is_empty() {
+            self.open = other.open;
+        }
+        self
+    }
+
     pub(crate) fn data(&self) -> (&[Point], &[Verb]) {
         (&self.points, &self.verbs)
     }
@@ -655,8 +721,12 @@ impl PathList {
                 let stops = &self.stops[from as usize..to as usize];
                 let stops = stops.iter().flat_map(move |s| [s.at].into_iter().chain(rgba(s.color)));
                 let shape = match shape {
-                    GradientShape::Linear(angle) => [1.0, angle],
-                    GradientShape::Radial => [2.0, 0.0],
+                    GradientShape::Linear(angle) => [1.0, angle, 0.0, 0.0, 0.0],
+                    GradientShape::Radial => [2.0, 0.0, 0.0, 0.0, 0.0],
+                    GradientShape::Line { from, to } => [3.0, from.0, from.1, to.0, to.1],
+                    GradientShape::Circle { center, radius } => {
+                        [4.0, center.0, center.1, radius, 0.0]
+                    }
                 };
                 let area = [area.x, area.y, area.w, area.h];
                 ([0.0; 4], Some(shape.into_iter().chain(area).chain(stops)))

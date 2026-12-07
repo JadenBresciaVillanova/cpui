@@ -462,6 +462,12 @@ impl Context {
         if let Some(g) = style.gradient {
             match g.shape {
                 GradientShape::Linear(angle) => angle.to_bits().hash(&mut h),
+                GradientShape::Line { from, to } => {
+                    [from.0, from.1, to.0, to.1].map(f32::to_bits).hash(&mut h);
+                }
+                GradientShape::Circle { center, radius } => {
+                    [center.0, center.1, radius].map(f32::to_bits).hash(&mut h);
+                }
                 _ => u32::MAX.hash(&mut h),
             }
             (g.colors, g.at, g.via).hash(&mut h);

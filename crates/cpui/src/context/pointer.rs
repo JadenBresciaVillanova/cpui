@@ -52,6 +52,13 @@ impl Context {
         self.under_pointer() != (self.hot, self.hot_decoration, self.hot_scroll)
     }
 
+    /// Whether the pointer is over a custom area that redraws on every move
+    /// ([`pointer_moves`](crate::Element::pointer_moves)).
+    pub(crate) fn tracks_moves(&self) -> bool {
+        !self.move_tracking.is_empty()
+            && (self.under_pointer().0).is_some_and(|id| self.move_tracking.contains(&id))
+    }
+
     /// The widget under the pointer, the decoration in it the pointer is on, and the vertical and
     /// horizontal scroll areas it hovers, which a touch does not. A finger that scrolls is over
     /// nothing.

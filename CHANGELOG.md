@@ -26,6 +26,11 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - `Ui::hide_window`, `AppControl::hide_window` and `AppControl::show_window` hide and show a window without closing it, keeping its state, and `Options::visible(false)` opens one hidden, as for an app in the tray; windows over it hide with it. (#303)
 - `Ui::request_close` and `AppControl::request_close` close a window as the system's close button does, asking `App::close_requested` first, for the close button of a title bar of the app's own. (#303)
 - `Options::centered` opens a window in the middle of the main screen's work area, or of its parent. (#303)
+- `GradientShape::Line` and `GradientShape::Circle` lay a gradient out from one point to another or in a circle, as a canvas's linear and radial gradients do, and `Frame::stroke_path_gradient` strokes a path with any gradient.
+- `Path::bounds`, `Path::transform` and `Path::append` measure a path, move, scale or rotate it, and add one path to another.
+- `pointer_moves` on a custom area runs `App::ui` on every pointer move over it, not only when the hovered widget changes, for content that follows the pointer such as a chart's tooltip.
+- The `CPUI_FRAMES` environment variable reports every frame's time to stderr, for benchmarks that measure from outside the app.
+- The `cpui-charts` crate, not yet published, draws ECharts options as ECharts lays them out, and `bench/` compares CPUI with shadcn-svelte and ECharts scene by scene.
 
 ### Changed
 

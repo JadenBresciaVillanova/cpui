@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Live · CPUI vs shadcn-svelte vs ECharts</title>
+<style>
+:root {
+  --surface-0: #f4f4f5; --surface-1: #ffffff; --border: #e4e4e7;
+  --text-primary: #18181b; --text-secondary: #52525b; --text-tertiary: #8a8a8a;
+  --series-1: #257de0; --series-2: #f47230; --series-3: #00b894; --accent: #18181b;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--surface-0); color: var(--text-primary); font: 14px/1.45 Inter, system-ui, -apple-system, "Segoe UI", sans-serif; }
+header { background: var(--surface-1); border-bottom: 1px solid var(--border); padding: 10px 16px; display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
+header h1 { font-size: 15px; margin: 0 6px 0 0; }
+.group { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
+.group .label { color: var(--text-secondary); margin-right: 2px; }
+button, select { font: inherit; border: 1px solid var(--border); background: var(--surface-1); color: var(--text-primary); border-radius: 7px; padding: 4px 10px; cursor: pointer; }
+button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+button:disabled { opacity: .5; cursor: default; }
+main { padding: 12px 16px 24px; }
+.status { color: var(--text-secondary); font-size: 13px; min-height: 19px; margin: 0 0 8px; }
+table { border-collapse: collapse; width: auto; max-width: 100%; background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; font-variant-numeric: tabular-nums; }
+th, td { padding: 7px 12px; border-bottom: 1px solid var(--border); text-align: right; vertical-align: top; }
+th:first-child, td:first-child { text-align: left; }
+th { font-weight: 650; background: var(--surface-0); }
+th .built { display: block; color: var(--text-secondary); font-weight: 400; font-size: 12px; }
+th .err { display: block; max-width: 260px; margin-left: auto; color: var(--text-primary); font-weight: 400; font-size: 12px; white-space: normal; }
+td .sub { display: block; color: var(--text-tertiary); font-size: 12px; }
+td.v { font-size: 16px; min-width: 150px; white-space: nowrap; }
+th:not(:first-child) { min-width: 150px; }
+td.best { font-weight: 700; }
+.dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; margin-right: 6px; }
+h2 { font-size: 14px; margin: 18px 0 6px; }
+.notes { color: var(--text-secondary); font-size: 12.5px; margin-top: 14px; }
+.notes li { margin: 3px 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Live comparison</h1>
+  <div class="group" id="scenes"></div>
+  <div class="group"><span class="label">Size</span><select id="size"></select></div>
+  <div class="group" id="mode"><span class="label">Run</span>
+    <button data-mode="together" aria-pressed="true">Together</button>
+    <button data-mode="turns" aria-pressed="false">One at a time</button>
+  </div>
+  <div class="group" id="actions"></div>
+</header>
+<main>
+  <p class="status" id="status"></p>
+  <table id="stats"></table>
+  <section id="turns"></section>
+  <ul class="notes">
+    <li>Each app runs in its own window and its own processes: CPUI as a desktop app, each browser framework in its own Chrome, as in <code>npm run bench</code>. This control page's Chrome isn't counted.</li>
+    <li>CPU, memory, working set and processes come from Windows for every app, the same way: the CPU time and memory of all the app's processes. For a browser app that includes Chrome's browser, GPU and helper processes, which a web app needs.</li>
+    <li>Ready: for CPUI, launching the process to the first frame with the data; for a browser app, loading the page to the first frame with the data (Chrome already running).</li>
+    <li>Nothing measures from inside the pages, which would cost CPU itself. Updates/s count CPUI's drawn frames and the frameworks' renders; scrolling done by Chrome's compositor isn't a framework render.</li>
+    <li>Sizes from 5M up need gigabytes. An app is only started if its estimated memory fits in what's free; otherwise its column says why. A browser page also stops near 4 GB of JavaScript heap.</li>
+    <li>Auto-scroll sends CPUI real wheel input (a 40 px notch per display refresh, holding the mouse pointer) and scrolls the pages 40 px per frame.</li>
+  </ul>
+</main>
+<script type="module" src="/src/live.js"></script>
+</body>
+</html>

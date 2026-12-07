@@ -829,6 +829,40 @@ impl Frame<'_> {
         self.draw_path_gradient(path.data(), (0.0, 0.0), paint, (shape, stops, area), clip);
     }
 
+    /// Strokes `path` (logical pixels) with `style` inside `clip`, in a gradient of `stops` laid
+    /// out over `area` as `shape`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui_render::{Color, ColorStop, GradientShape, Path, Rect, StrokeStyle};
+    /// # cpui_render::doctest::frame(|frame| {
+    /// // A line turning from green to red as it rises.
+    /// let mut path = Path::new();
+    /// path.move_to(10.0, 70.0).line_to(50.0, 40.0).line_to(90.0, 10.0);
+    /// let up = GradientShape::Line { from: (0.0, 1.0), to: (0.0, 0.0) };
+    /// let stops = [
+    ///     ColorStop::new(Color::hex(0x16a34a), 0.0),
+    ///     ColorStop::new(Color::hex(0xdc2626), 1.0),
+    /// ];
+    /// let area = Rect::new(10.0, 10.0, 80.0, 60.0);
+    /// let style = StrokeStyle::new(2.0);
+    /// frame.stroke_path_gradient(&path, style, up, &stops, area, frame.bounds());
+    /// # });
+    /// ```
+    pub fn stroke_path_gradient(
+        &mut self,
+        path: &Path,
+        style: StrokeStyle<'_>,
+        shape: GradientShape,
+        stops: &[ColorStop],
+        area: Rect,
+        clip: Rect,
+    ) {
+        let paint = Paint::Stroke(style);
+        self.draw_path_gradient(path.data(), (0.0, 0.0), paint, (shape, stops, area), clip);
+    }
+
     /// Fills `rect`, rounded by `radius` (one or per corner), with a gradient of `stops` laid out
     /// over it as `shape`, inside `clip`.
     ///

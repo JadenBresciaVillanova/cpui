@@ -32,6 +32,56 @@ pub enum GradientShape {
     /// Outward from the center in an ellipse of the box's proportions, reaching the last color
     /// at the corners.
     Radial,
+    /// Along the line from `from` to `to`, as a canvas's linear gradient: the first color at
+    /// `from`, the last at `to`, each kept beyond its end. Points are fractions of the box's width
+    /// and height from its top left corner, so `(0.0, 0.0)` to `(0.0, 1.0)` runs from the top
+    /// edge to the bottom one. Over a box at the origin 1 pixel wide and high, they are pixels.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui_render::{Color, ColorStop, GradientShape, Rect};
+    /// # cpui_render::doctest::frame(|frame| {
+    /// // From the top left corner to the middle of the bottom edge.
+    /// let shape = GradientShape::Line { from: (0.0, 0.0), to: (0.5, 1.0) };
+    /// let stops = [
+    ///     ColorStop::new(Color::hex(0x83bff6), 0.0),
+    ///     ColorStop::new(Color::hex(0x188df0), 1.0),
+    /// ];
+    /// frame.fill_gradient(Rect::new(10.0, 10.0, 60.0, 120.0), 0.0, shape, &stops, frame.bounds());
+    /// # });
+    /// ```
+    Line {
+        /// Where the first color is.
+        from: (f32, f32),
+        /// Where the last color is.
+        to: (f32, f32),
+    },
+    /// Outward from `center` in a circle, reaching the last color at `radius`, as a canvas's
+    /// radial gradient. The center is a fraction of the box's width and height from its top left
+    /// corner, and the radius a fraction of its shorter side, so the circle stays round. Over a
+    /// box at the origin 1 pixel wide and high, they are pixels.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui_render::{Color, ColorStop, GradientShape, Rect};
+    /// # cpui_render::doctest::frame(|frame| {
+    /// // A bubble lit from its upper left.
+    /// let shape = GradientShape::Circle { center: (0.4, 0.3), radius: 0.7 };
+    /// let stops = [
+    ///     ColorStop::new(Color::hex(0xfbe3ec), 0.0),
+    ///     ColorStop::new(Color::hex(0xf63f74), 1.0),
+    /// ];
+    /// frame.fill_gradient(Rect::new(10.0, 10.0, 80.0, 80.0), 40.0, shape, &stops, frame.bounds());
+    /// # });
+    /// ```
+    Circle {
+        /// Where the first color is.
+        center: (f32, f32),
+        /// Where the last color is reached.
+        radius: f32,
+    },
 }
 
 /// A color at a position along a gradient, from 0 at its start to 1 at its end.
@@ -139,6 +189,33 @@ impl Layout {
                     cy,
                     kx: reach(area.w / 2.0),
                     ky: reach(area.h / 2.0),
+                }
+            }
+            GradientShape::Line { from, to } => {
+                let at = |(fx, fy): (f32, f32)| (area.x + fx * area.w, area.y + fy * area.h);
+                let ((x0, y0), (x1, y1)) = (at(from), at(to));
+                let (vx, vy) = (x1 - x0, y1 - y0);
+                // The position is the projection onto the line, in units of its length.
+                let length2 = vx * vx + vy * vy;
+                let (dx, dy) = if length2 > 0.0 {
+                    (vx / length2, vy / length2)
+                } else {
+                    (0.0, 0.0)
+                };
+                Layout::Linear {
+                    dx,
+                    dy,
+                    t0: -(x0 * dx + y0 * dy),
+                }
+            }
+            GradientShape::Circle { center, radius } => {
+                let r = radius * area.w.min(area.h);
+                let k = if r > 0.0 { 1.0 / r } else { 0.0 };
+                Layout::Radial {
+                    cx: area.x + center.0 * area.w,
+                    cy: area.y + center.1 * area.h,
+                    kx: k,
+                    ky: k,
                 }
             }
         }

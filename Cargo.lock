@@ -600,6 +600,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "cpui-chart-live"
+version = "0.1.4"
+dependencies = [
+ "cpui",
+ "cpui-charts",
+ "wasm-bindgen",
+]
+
+[[package]]
+name = "cpui-charts"
+version = "0.1.4"
+dependencies = [
+ "cpui-render",
+]
+
+[[package]]
 name = "cpui-icons"
 version = "0.1.4"
 
@@ -668,6 +684,14 @@ version = "0.1.4"
 dependencies = [
  "cpui",
  "cpui-render",
+]
+
+[[package]]
+name = "cpui-web-bench"
+version = "0.1.4"
+dependencies = [
+ "cpui",
+ "wasm-bindgen",
 ]
 
 [[package]]
