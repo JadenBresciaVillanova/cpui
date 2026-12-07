@@ -15,6 +15,7 @@ use super::number::percent;
 use super::scale::{Kind, Nice, Scale};
 use super::style::{Fill, TextStyle, color_of, label_color};
 use super::symbol;
+use super::visualmap::{VisualMap, lerp_colors};
 use super::{Cell, Series, data_color, time};
 use crate::json::Value;
 
@@ -1550,7 +1551,7 @@ impl<'o> Grids<'o> {
         let clip = if clip_on { rect } else { ctx.rect };
         match s.kind.as_str() {
             "bar" | "pictorialBar" => self.paint_bars(ctx, o, s, m, rect, clip),
-            "line" => self.paint_line(ctx, s, m, clip, all),
+            "line" => self.paint_line(ctx, o, s, m, clip, all),
             "scatter" | "effectScatter" => paint_scatter(ctx, o, s, m, xa, ya, clip),
             "heatmap" => paint_heatmap(ctx, o, s, m, xa, ya, clip),
             "candlestick" | "k" => paint_candles(ctx, s, m, xa, ya, clip),
@@ -1734,12 +1735,16 @@ impl<'o> Grids<'o> {
     fn paint_line(
         &self,
         ctx: &mut Ctx<'_, '_>,
+        o: &Value,
         s: &Series<'_>,
         m: &Mapped,
         clip: Rect,
         _all: &[Series<'_>],
     ) {
         let (xa, ya) = (&self.xs[m.xa], &self.ys[m.ya]);
+        // The visual maps color the line and its area along x or y, and each symbol.
+        let visual = VisualMap::of(o, s.index);
+        let gradient = visual.as_ref().and_then(|v| visual_gradient(ctx, v, s, xa, ya));
         let pts: Vec<(f32, f32)> = m
             .pts
             .iter()
@@ -1789,8 +1794,10 @@ impl<'o> Grids<'o> {
         let area = s.opt.get("areaStyle");
         if !area.is_null() {
             let opacity = area.get("opacity").num().unwrap_or(0.7) as f32;
-            let fill =
-                Fill::of(area.get("color")).unwrap_or_else(|| s.color.clone()).faded(opacity);
+            let fill = Fill::of(area.get("color"))
+                .or_else(|| gradient.clone())
+                .unwrap_or_else(|| s.color.clone())
+                .faded(opacity);
             let origin = match area.get("origin").str() {
                 Some("start") => value_axis.px(if value_axis.inverse {
                     value_axis.scale.extent[1]
@@ -1862,7 +1869,17 @@ impl<'o> Grids<'o> {
                     }
                 }
             }
-            match Fill::of(ls.get("color")) {
+            match Fill::of(ls.get("color")).or_else(|| gradient.clone()) {
+                Some(Fill::Solid(color)) => {
+                    ctx.stroke_path(
+                        &path,
+                        &LineStyle {
+                            color,
+                            ..line.clone()
+                        },
+                        clip,
+                    );
+                }
                 Some(fill @ (Fill::Linear { .. } | Fill::Radial { .. })) => {
                     // zrender lays a stroke's gradient over its bounds widened by the line, at
                     // least 4 pixels when nothing is filled.
@@ -1911,9 +1928,10 @@ impl<'o> Grids<'o> {
                 .map(|it| it.get("symbolSize"))
                 .filter(|v| !v.is_null())
                 .map_or(size, |v| symbol_size(v, size.0));
-            let fill = item
-                .and_then(|it| Fill::of(it.path(&["itemStyle", "color"])))
-                .unwrap_or_else(|| s.color.clone());
+            let own = item.and_then(|it| Fill::of(it.path(&["itemStyle", "color"])));
+            let mapped =
+                visual.as_ref().and_then(|v| v.recolor(&s.data[i].cells, Some(s.color.color())));
+            let fill = own.or(mapped.map(Fill::Solid)).unwrap_or_else(|| s.color.clone());
             let opacity = item_style.get("opacity").num().unwrap_or(1.0) as f32;
             symbol::draw(
                 ctx,
@@ -2763,6 +2781,108 @@ fn paint_scatter(
             0.0,
         );
     }
+}
+
+/// `getVisualGradient`: the gradient the visual maps give a line or area along its x or y
+/// dimension, laid over the whole chart; a plain color when every stop falls outside it.
+fn visual_gradient(
+    ctx: &Ctx<'_, '_>,
+    visual: &VisualMap,
+    s: &Series<'_>,
+    xa: &Axis<'_>,
+    ya: &Axis<'_>,
+) -> Option<Fill> {
+    if s.data.is_empty() {
+        return None;
+    }
+    // Without `encode`, a line's dimensions are x then y; maps follow the last by default.
+    let dims = s.data.iter().map(|d| d.cells.len()).max().unwrap_or(0).max(2);
+    let encode = s.opt.get("encode");
+    let on =
+        |dim: usize, key: &str| encode.get(key).list().iter().any(|v| v.num() == Some(dim as f64));
+    let metas = visual.metas(s.color.color(), dims);
+    let (along_x, meta) = metas.iter().rev().find_map(|meta| {
+        let along_x = match meta.dim {
+            d if !encode.is_null() && on(d, "x") => true,
+            d if !encode.is_null() && on(d, "y") => false,
+            0 if encode.is_null() => true,
+            1 if encode.is_null() => false,
+            _ => return None,
+        };
+        Some((along_x, meta))
+    })?;
+    let (axis, origin, size) = if along_x {
+        (xa, ctx.rect.x, ctx.rect.w)
+    } else {
+        (ya, ctx.rect.y, ctx.rect.h)
+    };
+    let mut stops: Vec<(f32, Color)> =
+        meta.stops.iter().map(|&(v, c)| (axis.px(v) - origin, c)).collect();
+    let mut outer = meta.outer;
+    if stops.first().zip(stops.last()).is_some_and(|(a, b)| a.0 > b.0) {
+        stops.reverse();
+        outer.reverse();
+    }
+    let clear = Color::hex(0).alpha(0.0);
+    let inside = clip_stops(&stops, size);
+    let (Some(&(lo, _)), Some(&(hi, _))) = (inside.first(), inside.last()) else {
+        let (first, last) = (stops.first()?, stops.last()?);
+        let color = if first.0 < 0.0 {
+            outer[1].unwrap_or(last.1)
+        } else {
+            outer[0].unwrap_or(first.1)
+        };
+        return Some(Fill::Solid(color));
+    };
+    // Ten pixels on either side, so the outer colors show past the ends.
+    let (min, max) = (lo - 10.0, hi + 10.0);
+    if max - min < 1e-3 {
+        return Some(Fill::Solid(clear));
+    }
+    let at = |c: f32| (c - min) / (max - min);
+    let mut list: Vec<(f32, Color)> = inside.iter().map(|&(c, color)| (at(c), color)).collect();
+    list.insert(0, (at(lo), outer[0].unwrap_or(clear)));
+    list.push((at(hi), outer[1].unwrap_or(clear)));
+    let line = if along_x {
+        [min, 0.0, max, 0.0]
+    } else {
+        [0.0, min, 0.0, max]
+    };
+    Some(Fill::Linear {
+        line,
+        stops: list,
+        global: true,
+    })
+}
+
+/// `clipColorStops`: the stops within `0..=size`, with a stop added where the colors cross
+/// either end.
+fn clip_stops(stops: &[(f32, Color)], size: f32) -> Vec<(f32, Color)> {
+    let cut = |a: (f32, Color), b: (f32, Color), at: f32| {
+        (at, lerp_colors(&[a.1, b.1], (at - a.0) / (b.0 - a.0)))
+    };
+    let mut out = Vec::new();
+    let (mut before, mut last_in) = (None, None);
+    for &stop in stops {
+        if stop.0 < 0.0 {
+            before = Some(stop);
+        } else if stop.0 > size {
+            if let Some(prev) = last_in {
+                out.push(cut(prev, stop, size));
+            } else if let Some(prev) = before {
+                out.push(cut(prev, stop, 0.0));
+                out.push(cut(prev, stop, size));
+            }
+            break;
+        } else {
+            if let Some(prev) = before.take() {
+                out.push(cut(prev, stop, 0.0));
+            }
+            out.push(stop);
+            last_in = Some(stop);
+        }
+    }
+    out
 }
 
 fn paint_heatmap(

@@ -55,6 +55,21 @@ impl VisualMap {
     pub fn size(&self, cells: &[Cell]) -> Option<f32> {
         self.maps.iter().rev().find_map(|m| m.size(cells)).map(|s| s as f32)
     }
+
+    /// `getVisualMeta` of each map that gives one, in the option's order: the colors a line or
+    /// area of color `base` takes along the dimension the map follows. Maps without a
+    /// `dimension` follow the last of the series' `dims`.
+    pub fn metas(&self, base: Color, dims: usize) -> Vec<Meta> {
+        self.maps.iter().filter_map(|m| m.meta(base, dims)).collect()
+    }
+}
+
+/// The colors one visual map gives a line or area: stops at data values along dimension `dim`,
+/// and the colors before the first stop and after the last.
+pub struct Meta {
+    pub dim: usize,
+    pub stops: Vec<(f64, Color)>,
+    pub outer: [Option<Color>; 2],
 }
 
 /// Interpolates along `colors` at `t` (0–1), in sRGB as `ECharts` does.
@@ -349,6 +364,116 @@ impl One {
     fn size(&self, cells: &[Cell]) -> Option<f64> {
         let (inside, at, _) = self.locate_cell(cells)?;
         Visuals::number(&self.target[usize::from(!inside)].size, at)
+    }
+
+    /// `getColorVisual`: the target's color for `v` over `base`, in `state` or the value's own.
+    fn target_color(&self, v: f64, state: Option<bool>, base: Color) -> Color {
+        let Some((inside, at, piece)) = self.locate(Some(v), None) else {
+            return base;
+        };
+        let inside = state.unwrap_or(inside);
+        let special = piece.filter(|_| inside).and_then(|p| p.color);
+        self.target[usize::from(!inside)].paint(at, Some(base), special).unwrap_or(base)
+    }
+
+    /// `getVisualMeta`: none for categories.
+    fn meta(&self, base: Color, dims: usize) -> Option<Meta> {
+        let dim = self.dim.unwrap_or(dims.saturating_sub(1));
+        let mut stops = Vec::new();
+        match &self.kind {
+            Kind::Continuous { extent, range } => {
+                // `getColorStopValues`: two hundred steps across an interval.
+                let values = |[a, b]: [f64; 2]| {
+                    if a == b {
+                        return vec![a, b];
+                    }
+                    let step = (b - a) / 200.0;
+                    let (mut out, mut v) = (Vec::new(), a);
+                    while out.len() <= 200 && v < b {
+                        out.push(v);
+                        v += step;
+                    }
+                    out.push(b);
+                    out
+                };
+                let (outs, ins) = (values(*extent), values(*range));
+                let stop = |v: f64, inside: bool| (v, self.target_color(v, Some(inside), base));
+                // Out of range, in range, out of range; a seam where they meet.
+                let mut o = 0;
+                while o < outs.len() && outs[o] <= ins[0] {
+                    if outs[o] < ins[0] {
+                        stops.push(stop(outs[o], false));
+                    }
+                    o += 1;
+                }
+                for (i, &v) in ins.iter().enumerate() {
+                    if i == 0 && !stops.is_empty() {
+                        stops.push(stop(v, false));
+                    }
+                    stops.push(stop(v, true));
+                }
+                let mut first = true;
+                for &v in &outs[o..] {
+                    if ins[ins.len() - 1] < v {
+                        if first {
+                            if let Some(&(last, _)) = stops.last() {
+                                stops.push(stop(last, false));
+                            }
+                            first = false;
+                        }
+                        stops.push(stop(v, false));
+                    }
+                }
+                let outer = [stops.first().map(|s| s.1), stops.last().map(|s| s.1)];
+                Some(Meta { dim, stops, outer })
+            }
+            Kind::Pieces(pieces) => {
+                if pieces.iter().any(|p| p.category.is_some()) {
+                    return None;
+                }
+                let mut outer = [None, None];
+                let mut intervals: Vec<[f64; 2]> = pieces.iter().map(|p| p.interval).collect();
+                match (
+                    intervals.first().map(|i| i[0]),
+                    intervals.last().map(|i| i[1]),
+                ) {
+                    (Some(lo), Some(hi)) => {
+                        if lo != f64::NEG_INFINITY {
+                            intervals.insert(0, [f64::NEG_INFINITY, lo]);
+                        }
+                        if hi != f64::INFINITY {
+                            intervals.push([hi, f64::INFINITY]);
+                        }
+                    }
+                    _ => intervals.push([f64::NEG_INFINITY, f64::INFINITY]),
+                }
+                let mut set = |[a, b]: [f64; 2], state: Option<bool>| {
+                    let represent = match (a, b) {
+                        (f64::NEG_INFINITY, f64::INFINITY) => 0.0,
+                        _ => (a + b) / 2.0,
+                    };
+                    let color = self.target_color(represent, state, base);
+                    if a == f64::NEG_INFINITY {
+                        outer[0] = Some(color);
+                    } else if b == f64::INFINITY {
+                        outer[1] = Some(color);
+                    } else {
+                        stops.push((a, color));
+                        stops.push((b, color));
+                    }
+                };
+                let mut curr = f64::NEG_INFINITY;
+                for interval in intervals {
+                    // A gap between pieces is out of range.
+                    if interval[0] > curr {
+                        set([curr, interval[0]], Some(false));
+                    }
+                    set(interval, None);
+                    curr = interval[1];
+                }
+                Some(Meta { dim, stops, outer })
+            }
+        }
     }
 
     /// `getControllerVisual` for the color: the controller's visuals in `state` (or the value's
