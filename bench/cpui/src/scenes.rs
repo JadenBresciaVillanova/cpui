@@ -8,8 +8,8 @@
 use std::sync::{Mutex, OnceLock};
 
 use cpui::{
-    Align, App, BaseColor, ButtonVariant, Color, Font, FontSpec, Frame, Options, Rect, Sizing,
-    Sort, SortDirection, Stroke, TableColumn, Theme, Ui, Waker,
+    Align, App, BaseColor, ButtonVariant, Color, Font, FontSpec, Frame, IconName, Options, Rect,
+    Sizing, Sort, SortDirection, Stroke, TableColumn, Theme, Ui, Waker,
 };
 
 use crate::host::{applied, mark, now};
@@ -37,7 +37,8 @@ fn fonts() -> [FontSpec; 2] {
     ]
 }
 
-/// The theme of the web pages: shadcn's neutral colors (`bench/src/index.css`) and radii.
+/// The theme of the web pages: shadcn's neutral colors (`bench/src/index.css`), radii and control
+/// heights.
 pub fn theme() -> Theme {
     let base = Theme::light()
         .with_base_color(BaseColor::Neutral)
@@ -49,6 +50,9 @@ pub fn theme() -> Theme {
         radius_sm: 6.0,
         radius: 10.0,
         radius_lg: 14.0,
+        // The nova style's small and large buttons.
+        control_height_sm: 28.0,
+        control_height_lg: 36.0,
         ..base
     }
 }
@@ -101,6 +105,8 @@ enum Scene {
     Components,
     /// The widgets the components scene leaves out, likewise.
     Controls,
+    /// Navigation and grouping widgets, likewise.
+    More,
 }
 
 impl Scene {
@@ -111,6 +117,7 @@ impl Scene {
             "chart" => Scene::Chart,
             "components" => Scene::Components,
             "controls" => Scene::Controls,
+            "more" => Scene::More,
             _ => Scene::List,
         }
     }
@@ -206,6 +213,13 @@ struct Bench {
     /// The components scene's two switches and filled input.
     gallery: (bool, bool, String),
     controls: Controls,
+    more: More,
+}
+
+/// The values the "more" scene shows, as `bench/src/svelte/More.svelte` starts them.
+struct More {
+    path: Vec<&'static str>,
+    page: usize,
 }
 
 /// The values the controls scene shows, as `bench/src/svelte/Controls.svelte` starts them.
@@ -227,7 +241,7 @@ impl Bench {
         let (rows, chart) = match scene {
             Scene::Chart => (Vec::new(), Chart::new(n)),
             Scene::Components => (rows(6), Chart::new(0)),
-            Scene::Controls => (Vec::new(), Chart::new(0)),
+            Scene::Controls | Scene::More => (Vec::new(), Chart::new(0)),
             _ => (rows(n), Chart::new(0)),
         };
         let order = (0..rows.len() as u32).collect();
@@ -256,6 +270,17 @@ impl Bench {
                 align: Some(0),
                 fruit: 0,
                 message: String::new(),
+            },
+            more: More {
+                path: vec![
+                    "Home",
+                    "Documentation",
+                    "Themes",
+                    "GitHub",
+                    "Components",
+                    "Breadcrumb",
+                ],
+                page: 4,
             },
         }
     }
@@ -305,6 +330,7 @@ impl Bench {
             Scene::Chart => ("Line chart", format!("{} points", self.chart.ys.len())),
             Scene::Components => ("Components", "CPUI widgets".to_owned()),
             Scene::Controls => ("Controls", "CPUI widgets".to_owned()),
+            Scene::More => ("More", "CPUI widgets".to_owned()),
         };
         ui.row().w_fill().h(48).px(16).gap(12).children(|ui| {
             ui.heading(title);
@@ -531,6 +557,49 @@ impl Bench {
     }
 }
 
+impl Bench {
+    /// Navigation and grouping widgets; `bench/src/svelte/More.svelte` is the same page in
+    /// shadcn-svelte.
+    fn more(&mut self, ui: &mut Ui<'_>) {
+        let m = &mut self.more;
+        ui.scroll().fill().px(16).py(8).gap(24).children(|ui| {
+            section(ui, "Breadcrumb", |ui| {
+                ui.breadcrumb(&mut m.path).max(4);
+            });
+            section(ui, "Pagination", |ui| {
+                ui.pagination(&mut m.page, 10);
+            });
+            section(ui, "Button group", |ui| {
+                ui.button_group().children(|ui| {
+                    ui.button("Archive").outline();
+                    ui.button("Report").outline();
+                    ui.button("Snooze").outline();
+                });
+                ui.button_group().children(|ui| {
+                    ui.button("Copy");
+                    ui.button_group_separator();
+                    ui.button("Paste");
+                });
+            });
+            section(ui, "Item", |ui| {
+                ui.column().w(400).gap(16).children(|ui| {
+                    ui.item("Basic Item")
+                        .description("A simple item with title and description.")
+                        .outline()
+                        .children(|ui| {
+                            ui.button("Action").outline().small();
+                        });
+                    let verified = ui.item("Your profile has been verified.");
+                    verified.icon(IconName::Success).outline().children(|ui| {
+                        ui.icon(IconName::ChevronRight).size(16);
+                    });
+                    ui.item("Muted Item").description("Half the muted color behind it.").muted();
+                });
+            });
+        });
+    }
+}
+
 /// A row of the components and controls pages: the label in a 120 px column, then the widgets.
 fn section(ui: &mut Ui<'_>, label: &str, content: impl FnOnce(&mut Ui<'_>)) {
     ui.row().w_fill().gap(16).children(|ui| {
@@ -598,6 +667,7 @@ impl App for Bench {
             Scene::Cards => self.cards(ui),
             Scene::Components => self.components(ui),
             Scene::Controls => self.controls(ui),
+            Scene::More => self.more(ui),
             Scene::Chart => {
                 ui.column().fill().p(16).children(|ui| {
                     ui.custom_area(0, Sizing::FILL, Sizing::FILL);

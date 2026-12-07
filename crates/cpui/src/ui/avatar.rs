@@ -110,7 +110,7 @@ impl<'u> Element<'u, '_, Avatar<'u>> {
         self.with(|a| a.image = Some(bitmap))
     }
 
-    /// The small size, as high as a small control.
+    /// The small size, three quarters of a control's height: 24 px beside 32 px controls.
     ///
     /// # Examples
     ///
@@ -120,11 +120,11 @@ impl<'u> Element<'u, '_, Avatar<'u>> {
     /// # });
     /// ```
     pub fn small(self) -> Self {
-        let size = self.ui.ctx.theme.control_height_sm;
+        let size = self.ui.ctx.theme.control_height * 0.75;
         self.with(|a| a.size = size)
     }
 
-    /// The large size, as high as a large control.
+    /// The large size, a quarter more than a control's height: 40 px beside 32 px controls.
     ///
     /// # Examples
     ///
@@ -134,7 +134,7 @@ impl<'u> Element<'u, '_, Avatar<'u>> {
     /// # });
     /// ```
     pub fn large(self) -> Self {
-        let size = self.ui.ctx.theme.control_height_lg;
+        let size = self.ui.ctx.theme.control_height * 1.25;
         self.with(|a| a.size = size)
     }
 

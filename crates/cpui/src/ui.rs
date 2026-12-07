@@ -6,7 +6,9 @@
 
 mod accordion;
 mod avatar;
+mod breadcrumb;
 mod button;
+mod button_group;
 mod calendar;
 mod canvas;
 mod checkbox;
@@ -19,10 +21,12 @@ mod feedback;
 mod form;
 mod icon;
 mod image;
+mod item;
 mod list;
 mod menu;
 mod menu_bar;
 mod number;
+mod pagination;
 mod painter;
 mod popup;
 mod popup_button;
@@ -49,7 +53,9 @@ mod widget;
 
 pub use accordion::{Accordion, AccordionItem, AccordionUi};
 pub use avatar::{Avatar, AvatarGroup};
+pub use breadcrumb::Breadcrumb;
 pub use button::{Button, ButtonVariant};
+pub use button_group::ButtonGroup;
 pub use calendar::{Calendar, CalendarRange, DatePicker, DateRangePicker};
 pub use canvas::{Canvas, CustomArea, Ime};
 pub use checkbox::Checkbox;
@@ -66,10 +72,12 @@ pub use image::ImageError;
 #[cfg(windows)]
 pub(crate) use image::png_rgba;
 pub use image::{Bitmap, Image};
+pub use item::Item;
 pub use list::List;
 pub use menu::{MenuItem, Submenu};
 pub use menu_bar::{Menu, MenuBar};
 pub use number::{Num, NumberInput};
+pub use pagination::Pagination;
 #[allow(deprecated)]
 pub use painter::CustomOptions;
 pub use painter::Painter;

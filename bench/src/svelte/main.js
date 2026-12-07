@@ -17,12 +17,13 @@ const scenes =
         chart: () => import('./Chart.svelte'),
         components: () => import('./Components.svelte'),
         controls: () => import('./Controls.svelte'),
+        more: () => import('./More.svelte'),
       };
 const name = scenes[scene] ? scene : Object.keys(scenes)[0];
 const { default: Scene } = await scenes[name]();
 
 const t0 = performance.now();
-const data = name === 'chart' ? makeSeries(rows) : makeRows(name === 'components' || name === 'controls' ? 6 : rows);
+const data = name === 'chart' ? makeSeries(rows) : makeRows(['components', 'controls', 'more'].includes(name) ? 6 : rows);
 __bench.mark('dataMs', performance.now() - t0);
 
 mount(Scene, { target: document.getElementById('root'), props: { data } });

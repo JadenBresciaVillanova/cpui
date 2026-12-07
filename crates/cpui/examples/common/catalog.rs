@@ -123,7 +123,12 @@ pub struct Catalog {
     pub area: u8,
     pub widths: Vec<f32>,
     pub split: f32,
+    pub crumbs: Vec<&'static str>,
+    pub page_link: usize,
 }
+
+/// The breadcrumb row's whole way, which it starts with and goes back to.
+const CRUMBS: [&str; 4] = ["Home", "Documents", "Taxes", "2026"];
 
 impl Catalog {
     pub fn new() -> Catalog {
@@ -233,6 +238,8 @@ impl Catalog {
             area: 0,
             widths: Vec::new(),
             split: 48.0,
+            crumbs: CRUMBS.to_vec(),
+            page_link: 4,
         }
     }
 }
@@ -414,6 +421,7 @@ impl Catalog {
         self.popups(ui);
         self.layout(ui);
         self.custom(ui);
+        self.navigation(ui);
     }
 
     fn texts(&mut self, ui: &mut Ui<'_>) {
@@ -2301,5 +2309,56 @@ impl Catalog {
                 }
             },
         );
+    }
+
+    fn navigation(&mut self, ui: &mut Ui<'_>) {
+        group(ui, "Navigation and grouping");
+        row(ui, "ui.breadcrumb", "Each step a link back to it", |ui| {
+            ui.row().gap(12).children(|ui| {
+                ui.breadcrumb(&mut self.crumbs);
+                let back = self.crumbs.len() < CRUMBS.len();
+                if back && ui.button("Reset").ghost().small().clicked() {
+                    self.crumbs = CRUMBS.to_vec();
+                }
+            });
+        });
+        row(ui, "ui.breadcrumb", "The middle steps in a menu", |ui| {
+            let mut way = vec!["Home", "Projects", "CPUI", "Source", "Widgets"];
+            ui.breadcrumb(&mut way).max(4);
+        });
+        row(ui, "ui.pagination", "Pages of something long", |ui| {
+            ui.pagination(&mut self.page_link, 10);
+        });
+        row(ui, "ui.button_group", "Buttons joined into one", |ui| {
+            ui.button_group().children(|ui| {
+                ui.button("Archive").outline();
+                ui.button("Report").outline();
+                ui.button("Snooze").outline();
+            });
+        });
+        row(
+            ui,
+            "ui.button_group",
+            "A line between filled buttons",
+            |ui| {
+                ui.button_group().children(|ui| {
+                    ui.button("Copy");
+                    ui.button_group_separator();
+                    ui.button("Paste");
+                });
+            },
+        );
+        row(ui, "ui.item", "Title, description and actions", |ui| {
+            ui.item("Basic item")
+                .description("A title, a line about it, and what to do.")
+                .outline()
+                .children(|ui| {
+                    ui.button("Action").outline().small();
+                });
+        });
+        row(ui, "ui.item", "Clickable, with an icon", |ui| {
+            let verified = ui.item("Your profile has been verified.").icon(IconName::Success);
+            verified.outline().response();
+        });
     }
 }

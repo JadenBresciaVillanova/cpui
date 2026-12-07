@@ -3,7 +3,7 @@
 // writes both, their diff and the share of pixels that differ to results/shots/.
 //
 //   npm run build:web && npm run build:native
-//   node scripts/component-shots.mjs [--scene components|controls] [--width 1280] [--height 800]
+//   node scripts/component-shots.mjs [--scene components|controls|more] [--width 1280] [--height 800]
 //
 // <scene>-shadcn-svelte.png and <scene>-cpui-snapshot.png are the two renders,
 // <scene>-diff.png marks where they differ (blue: CPUI darker, red: CPUI lighter) and
@@ -27,7 +27,7 @@ const arg = (name, fallback) => {
 };
 const scene = arg('scene', 'components');
 const width = Number(arg('width', 1280));
-const height = Number(arg('height', scene === 'controls' ? 1000 : 800));
+const height = Number(arg('height', { controls: 1000, more: 600 }[scene] ?? 800));
 
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.ttf': 'font/ttf' };
 const server = createServer((req, res) => {

@@ -196,20 +196,20 @@ fn settings(ui: &mut Ui<'_>, volume: &mut f32, muted: &mut bool, look: &mut Appe
 | Widget | Method |
 |---|---|
 | Text | `text`, `heading`, `title`; `rich_text` for several styles, links and tags in one paragraph |
-| Button | `button`, with `primary`, `outline`, `ghost`, `danger`, `link`, `small`, `large`, `icon`, `loading` |
+| Button | `button`, with `primary`, `outline`, `ghost`, `danger`, `link`, `small`, `large`, `icon`, `loading`; `button_group` joins several into one control |
 | Checkbox, radio button, switch, toggle | `checkbox(&mut bool, …)`, `radio(&mut V, value, …)`, `switch(&mut bool, …)`, `toggle(&mut bool, …)`, `toggle_group(&mut Option<V>)`, `segmented(&mut V)` for exactly one of a few |
 | Text input | `text_input(&mut String)`, with `placeholder`, `multiline`, `autofocus` |
 | Number input, slider | `number_input(&mut N, range)`, `slider(&mut N, range)`, `range_slider(&mut N, &mut N, range)`, where `N` is any integer type, `f32` or `f64` |
 | Select, tabs | `select(&mut V, &[(value, text)])`, `combobox(&mut V, &[(value, text)])` that filters as you type, `multi_combobox(&mut Vec<V>, &[(value, text)])` for multiple selection, `tabs(&mut V, &[(value, text)])` |
 | Dates | `calendar(&mut Option<Date>)`, `date_picker(&mut Option<Date>)`; for a range of days, `calendar_range(&mut Option<(Date, Date)>)`, `date_range_picker(&mut Option<(Date, Date)>)` |
-| Navigation | `sidebar_item(&mut V, value, …)`, `sidebar_label` |
+| Navigation | `sidebar_item(&mut V, value, …)`, `sidebar_label`, `breadcrumb(&mut Vec<T>)` for the way to the page shown, `pagination(&mut usize, pages)` |
 | Table | `table(&columns, rows)`, with each row declared in `show` |
 | Reorderable list | `reorderable(&mut [T], key)`, with `row`, `gap` and `w_fill`: items move by a drag, or by Alt with an arrow key |
 | Status | `progress`, `badge`, `alert`, `spinner`, `kbd`, `empty`, `toast` |
 | Form | `field` with `description`, `error` and `required`; `form` |
 | Popups | `popover`, `hover_card`, `dropdown_menu`, `context_menu`, `menu_item`, `submenu`, `dialog`, `drawer`, `alert_dialog` |
 | Menu bar | `menu_bar`, `menu`, with `menu_item`, `submenu`, `menu_separator`, `menu_label` |
-| Groups | `card`, `collapsible`, `accordion`, `separator` |
+| Groups | `card`, `item` for one thing in a row with its icon, title, description and actions, `collapsible`, `accordion`, `separator` |
 | Image, icon | `image`, `icon` |
 | Custom drawing | `canvas`, `custom_area` |
 | Containers | `row`, `column`, `flow`, `grid`, `scroll`, `container`, `overlay`, `list` |

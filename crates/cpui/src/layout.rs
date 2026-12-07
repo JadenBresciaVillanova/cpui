@@ -180,6 +180,14 @@ impl Tree {
         kids.filter(|n| !n.detached())
     }
 
+    /// The indices of the children of node `i` that take space in it.
+    pub(crate) fn in_flow_indices(&self, i: u32) -> Vec<u32> {
+        let first = Some(self.nodes[i as usize].first).filter(|&c| c != NONE);
+        let next = |&c: &u32| Some(self.nodes[c as usize].next).filter(|&n| n != NONE);
+        let kids = std::iter::successors(first, next);
+        kids.filter(|&c| !self.nodes[c as usize].detached()).collect()
+    }
+
     pub(crate) fn current(&self) -> u32 {
         self.open.last().copied().unwrap_or(NONE)
     }

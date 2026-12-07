@@ -68,6 +68,12 @@ pub struct Button {
     loading: bool,
     /// The action triggered on click and its first key.
     action: Option<(ActionKey, Option<Shortcut>)>,
+    /// Left and right padding in place of the size's, as on pagination's arrows.
+    pad: Option<(f32, f32)>,
+    /// At least as wide as it is tall, with little padding: a page link.
+    square: bool,
+    /// The link to the page being shown, for assistive technology.
+    current: bool,
 }
 
 impl<'a> Ui<'a> {
@@ -101,6 +107,9 @@ impl<'a> Ui<'a> {
             icon_only: false,
             loading: false,
             action: None,
+            pad: None,
+            square: false,
+            current: false,
         };
         Element::new(self, button)
     }
@@ -218,6 +227,21 @@ impl Element<'_, '_, Button> {
     /// The size of the widget this button belongs to.
     pub(crate) fn control_size(self, size: Size) -> Self {
         self.with(|b| b.size = size)
+    }
+
+    /// Left and right padding in place of the size's.
+    pub(crate) fn padding_x(self, left: f32, right: f32) -> Self {
+        self.with(|b| b.pad = Some((left, right)))
+    }
+
+    /// At least as wide as it is tall, with little padding, as a page link.
+    pub(crate) fn square(self) -> Self {
+        self.with(|b| b.square = true)
+    }
+
+    /// Marks it, for assistive technology, as the link to the page being shown.
+    pub(crate) fn current_page(self, current: bool) -> Self {
+        self.with(|b| b.current = current)
     }
 
     /// The width; a plain length is a fixed width.
@@ -410,28 +434,47 @@ impl Widget for Button {
             bg.mix(over, hover)
         };
         let (height, size) = (self.size.height(&t), self.size.font(&t));
-        // As shadcn/ui's: 10 px inside a 1 px border, 8 on the small size, at 8 px spacing.
-        let px = match (self.variant, self.size) {
-            (ButtonVariant::Link, _) => 2.0,
-            (_, Size::Small) => t.spacing + 1.0,
-            _ => t.spacing * 1.25 + 1.0,
+        // The small size is rounded as shadcn/ui's `rounded-md`, at most 12 px.
+        let radius = if self.size == Size::Small {
+            (t.radius - 2.0).clamp(0.0, 12.0)
+        } else {
+            t.radius
         };
+        let icon_size = size + 2.0;
+        let icon = if self.loading { None } else { self.icon };
+        let has_icon = self.loading || icon.is_some();
+        let icon_only = self.icon_only && has_icon;
+        let small = self.size == Size::Small;
+        // As shadcn/ui's: 10 px inside a 1 px border at 8 px spacing, and 8 on the side of an
+        // icon, 6 on the small size.
+        let (px, beside) = match self.variant {
+            ButtonVariant::Link => (2.0, 2.0),
+            _ if small => (t.spacing * 1.25 + 1.0, t.spacing * 0.75 + 1.0),
+            _ => (t.spacing * 1.25 + 1.0, t.spacing + 1.0),
+        };
+        let left = if has_icon { beside } else { px };
+        let right = if self.icon_end.is_some() { beside } else { px };
+        let (left, right) = self.pad.unwrap_or((left, right));
         let mut style = Style::row()
             .w(self.width)
             .h(height)
-            .px(px)
-            .rounded(t.radius)
+            .pl(left)
+            .pr(right)
+            .rounded(radius)
             .bg(background)
             .center();
+        if self.square {
+            style = style.min_w(height).px(t.spacing * 0.5);
+        }
+        // Pressed, it sinks by a pixel.
+        if response.pressed && !disabled {
+            style = style.offset(0, 1);
+        }
         if let Some(border) = border {
             style = style.border(1, border);
         }
         style = style.dimmed(&t, disabled && !self.loading);
         style = style.focus_ring(&t, ring);
-        let icon_size = size + 2.0;
-        let icon = if self.loading { None } else { self.icon };
-        let has_icon = self.loading || icon.is_some();
-        let icon_only = self.icon_only && has_icon;
         debug_assert!(
             !icon_only || ui.tooltip_pending,
             "an icon-only button needs a tooltip"
@@ -439,7 +482,8 @@ impl Widget for Button {
         if icon_only {
             style = style.w(height).p(0);
         } else if has_icon || self.icon_end.is_some() {
-            style = style.gap(t.spacing * 0.75);
+            let gap = if small { 0.5 } else { 0.75 };
+            style = style.gap(t.spacing * gap);
         }
         let node = ui.open(style, Content::Box);
         ui.interactive(id, node);
@@ -459,6 +503,7 @@ impl Widget for Button {
         let access = ui.describe(id, node, accesskit::Role::Button);
         (access.label, access.disabled) = (self.text, disabled);
         access.shortcut = self.action.and_then(|(_, key)| key);
+        access.current = self.current.then_some(accesskit::AriaCurrent::Page);
         response
     }
 }

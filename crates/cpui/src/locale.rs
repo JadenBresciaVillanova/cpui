@@ -77,6 +77,14 @@ pub struct Locale {
     pub open_folder: &'static str,
     /// File dialog title for saving, where the system gives none (Linux).
     pub save_file: &'static str,
+    /// Pagination: the button to the previous page.
+    pub previous_page: &'static str,
+    /// Pagination: the button to the next page.
+    pub next_page: &'static str,
+    /// Breadcrumb: the button that lists the steps it leaves out.
+    pub more: &'static str,
+    /// Breadcrumb: its name for assistive technology.
+    pub breadcrumb: &'static str,
 }
 
 impl Locale {
@@ -133,6 +141,10 @@ impl Locale {
             open_file: "Open File",
             open_folder: "Open Folder",
             save_file: "Save File",
+            previous_page: "Previous",
+            next_page: "Next",
+            more: "More",
+            breadcrumb: "Breadcrumb",
         }
     }
 
@@ -178,6 +190,10 @@ impl Locale {
             open_file: "打开文件",
             open_folder: "打开文件夹",
             save_file: "保存文件",
+            previous_page: "上一页",
+            next_page: "下一页",
+            more: "更多",
+            breadcrumb: "导航路径",
         }
     }
 }
@@ -225,6 +241,10 @@ impl Locale {
             open_file: "開啟檔案",
             open_folder: "開啟資料夾",
             save_file: "儲存檔案",
+            previous_page: "上一頁",
+            next_page: "下一頁",
+            more: "更多",
+            breadcrumb: "導覽路徑",
         }
     }
 
@@ -270,6 +290,10 @@ impl Locale {
             open_file: "ファイルを開く",
             open_folder: "フォルダを開く",
             save_file: "ファイルを保存",
+            previous_page: "前へ",
+            next_page: "次へ",
+            more: "その他",
+            breadcrumb: "パンくずリスト",
         }
     }
 
@@ -315,6 +339,10 @@ impl Locale {
             open_file: "파일 열기",
             open_folder: "폴더 열기",
             save_file: "파일 저장",
+            previous_page: "이전",
+            next_page: "다음",
+            more: "더 보기",
+            breadcrumb: "이동 경로",
         }
     }
 

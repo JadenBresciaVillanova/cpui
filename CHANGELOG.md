@@ -36,6 +36,12 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - `outline` on a badge draws a border in place of its fill, as shadcn/ui's outline badge.
 - The bench app's `--snapshot shot.png` draws a scene offscreen with the web pages' fonts and theme, to compare with their screenshots pixel by pixel; `--theme cpui` draws it in CPUI's own theme.
 - The bench's controls page sets checkboxes, radio groups, sliders, tabs, toggles, toggle groups, selects, text areas, alerts, avatars, keys, skeletons, separators and accordions beside shadcn-svelte's, and `bench/scripts/component-shots.mjs` diffs a page with CPUI's drawing of it.
+- `Ui::breadcrumb` shows the way to the page shown, each step before it a link that cuts the path back to it; `max` leaves out the middle steps and lists them in a menu behind an ellipsis.
+- `Ui::pagination` links to the pages of something long between Previous and Next, as bits-ui's pagination: the first and last pages, the current one's neighbors, and ellipses between; the arrow keys move focus along the links.
+- `Ui::button_group` joins buttons, toggles and other controls into one, rounding only its outer corners and laying outlined ones over each other's border; `Ui::button_group_separator` draws a line between filled ones.
+- `Ui::item` shows one thing in a row, with an icon, a title, a description and actions, plain, outlined or on half the muted color; asked for its response, it is clickable as a link.
+- The locales name pagination's Previous and Next, the breadcrumb's More button and the breadcrumb itself.
+- The bench's "more" page sets breadcrumbs, pagination, button groups and items beside shadcn-svelte's.
 
 ### Changed
 
@@ -45,7 +51,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - Menus, popovers, hover cards, tooltips, selects and the other floating panels fade in as they open and out once closed, over the theme's `motion`, as dialogs do. (#276)
 - A hover card opens after the pointer rests on its trigger for 500 ms instead of 700 ms. (#276)
 - Widgets look as shadcn/ui's do:
-  - Buttons and badges set their text in medium weight, buttons keep 11 px of padding at the sides (9 on the small size), and outline buttons take the ordinary border color.
+  - Buttons and badges set their text in medium weight, buttons keep 11 px of padding at the sides, and outline buttons take the ordinary border color.
   - **Breaking:** the danger button shows danger-colored text on a faint tint of the color, as shadcn/ui's destructive button, instead of white on red.
   - A primary badge is filled with the accent; badges are 20 px high.
   - Switches are 32 × 18.4 px with a flat 16 px knob on a track of the border color, without a hover or press effect.
@@ -60,6 +66,9 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
   - **Breaking:** alerts are bordered boxes on the surface color, with the icon and text in the tone's color, a medium title, and muted text under a title, instead of a tinted fill.
   - An avatar's initials are in the small text size up to 24 px and the body size up to 40, in regular weight, inside a 1 px border.
   - An accordion's titles are flush with its edges and 14 px taller than a row, underlined under the pointer instead of filled, and their content is flush with them.
+  - A button's padding is 2 px less beside an icon, small buttons keep the 11 px of the other sizes with a 4 px gap and a radius 2 px smaller than the theme's, at most 12, and a pressed button sinks by a pixel.
+  - The More icon's dots and the grip icons' dots are as large as lucide's.
+  - A small avatar is three quarters of a control's height and a large one a quarter more, instead of the small and large control heights: the same 24 and 40 px in the built-in themes.
 
 ### Deprecated
 

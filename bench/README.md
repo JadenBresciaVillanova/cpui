@@ -9,6 +9,7 @@ The same scenes built in each framework, given the same input and measured the s
 | Dashboard cards with filter (100–5k cards) | `ui.card`, `ui.progress`, `ui.switch`… | Card, Progress, Switch, Badge, Button, Input | – |
 | Streaming line chart (1k–1M points) | drawn on a custom area, one batched stroke | shadcn-svelte chart (LayerChart, SVG) | canvas renderer in a Svelte component |
 | Components (side by side only) | buttons, badges, switch, progress, input, card, table | the same shadcn-svelte components | – |
+| Controls, More (side by side only) | the rest of CPUI's widgets that shadcn/ui has | the same shadcn-svelte components | – |
 
 ECharts is a chart library, so it only appears in the chart scene. CPUI has no chart widget: its chart is drawn with `Frame::stroke`.
 
@@ -61,7 +62,7 @@ cargo run --release -p cpui-web-bench --bin cpui-bench-native -- --scene compone
 cargo run --release -p cpui-web-bench --bin cpui-bench-native -- --scene components --rows 6 --snapshot components.png --theme cpui
 ```
 
-`npm run shots:components -- --scene controls` does both sides at once: it screenshots the built shadcn-svelte page, draws CPUI's, and writes them, their diff and the two side by side to `results/shots/`, with the share of pixels that differ. The `components` scene holds the widgets the benchmark scenes use, and `controls` the rest: checkboxes, radio groups, sliders, tabs, toggles, selects, text areas, alerts, avatars, keys, skeletons, separators and accordions, from shadcn-svelte's nova style in `src/lib/components/ui/`.
+`npm run shots:components -- --scene controls` does both sides at once: it screenshots the built shadcn-svelte page, draws CPUI's, and writes them, their diff and the two side by side to `results/shots/`, with the share of pixels that differ. The `components` scene holds the widgets the benchmark scenes use, `controls` checkboxes, radio groups, sliders, tabs, toggles, selects, text areas, alerts, avatars, keys, skeletons, separators and accordions, and `more` breadcrumbs, pagination, button groups and items, all from shadcn-svelte's nova style in `src/lib/components/ui/`.
 
 ## Measure
 
