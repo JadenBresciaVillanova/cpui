@@ -3,12 +3,15 @@
 //!
 //! ```text
 //! cpui-bench-native --scene list --rows 100000 [--x 0 --y 0 --width 1280 --height 800 --zoom 1]
+//! cpui-bench-native --scene components --snapshot shot.png [--theme cpui]
 //! ```
 //!
 //! Reads commands on standard input, one per line: `sort`, `update:on`, `update:off`,
 //! `stream:on`, `stream:off`, `quit`. Writes `mark <name> <ms>` and `applied <name> <end, ms since
 //! the Unix epoch>` on standard output. With `CPUI_FRAMES=1`, CPUI reports every frame on
 //! standard error. `--zoom` shows the same layout scaled, in a window that many times the size.
+//! `--snapshot` draws the scene once into memory and saves it as a PNG instead of opening a
+//! window, in the web pages' theme or, with `--theme cpui`, CPUI's own.
 //! bench/scripts/run.mjs and bench/scripts/compare.mjs drive it.
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -50,6 +53,7 @@ fn main() {
     let mut scene = String::from("list");
     let mut rows = 10_000;
     let (mut x, mut y, mut width, mut height, mut zoom) = (None, None, 1280.0, 800.0, 1.0_f32);
+    let (mut snapshot, mut theme) = (None, scenes::theme());
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         let mut value = || args.next().unwrap_or_default();
@@ -61,11 +65,33 @@ fn main() {
             "--width" => width = value().parse().unwrap_or(width),
             "--height" => height = value().parse().unwrap_or(height),
             "--zoom" => zoom = value().parse().unwrap_or(zoom),
+            "--snapshot" => snapshot = Some(value()),
+            "--theme" => {
+                if value() == "cpui" {
+                    theme = cpui::Theme::light();
+                }
+            }
             _ => {
                 eprintln!("unknown option {arg}");
                 std::process::exit(2);
             }
         }
+    }
+
+    if let Some(path) = snapshot {
+        match scenes::snapshot(&scene, rows, (width, height), theme) {
+            Ok((w, h, rgba)) => {
+                if let Err(error) = std::fs::write(&path, cpui_render::png::encode(w, h, &rgba)) {
+                    eprintln!("{path}: {error}");
+                    std::process::exit(1);
+                }
+            }
+            Err(error) => {
+                eprintln!("{error}");
+                std::process::exit(1);
+            }
+        }
+        return;
     }
 
     std::thread::spawn(|| {

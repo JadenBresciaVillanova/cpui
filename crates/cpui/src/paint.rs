@@ -19,6 +19,7 @@ pub(crate) struct Ink {
     foreground: Color,
     muted_foreground: Color,
     surface: Color,
+    border: Color,
     border_strong: Color,
     accent: Color,
     accent_hover: Color,
@@ -34,6 +35,7 @@ impl Ink {
             foreground: theme.foreground,
             muted_foreground: theme.muted_foreground,
             surface: theme.surface,
+            border: theme.border,
             border_strong: theme.border_strong,
             accent: theme.accent,
             accent_hover: theme.accent_hover,
@@ -51,6 +53,7 @@ impl Hash for Ink {
             self.foreground,
             self.muted_foreground,
             self.surface,
+            self.border,
             self.border_strong,
             self.accent,
             self.accent_hover,
@@ -421,9 +424,7 @@ fn paint_node<A: App>(
             hover,
         } => check(frame, theme, rect, clip, (*checked, *mixed, *hover)),
         Content::Radio { on, hover } => radio(frame, theme, rect, clip, *on, *hover),
-        Content::Switch { on, hover, press } => {
-            switch(frame, theme, rect, clip, (*on, *hover, *press))
-        }
+        Content::Switch { on } => switch(frame, theme, rect, clip, *on),
         Content::Drawing { cmds, .. } => {
             let paths = (&ctx.paths, ctx.replay_path);
             for cmd in &ctx.cmds[cmds.start as usize..cmds.end as usize] {
@@ -721,24 +722,18 @@ fn radio(frame: &mut Frame<'_>, theme: &Ink, rect: Rect, clip: Rect, on: f32, ho
 }
 
 /// `on` (0–1) moves the knob and blends the track.
-fn switch(
-    frame: &mut Frame<'_>,
-    theme: &Ink,
-    rect: Rect,
-    clip: Rect,
-    (on, hover, press): (f32, f32, f32),
-) {
-    // The track deepens under the pointer.
-    let off = theme.border_strong.mix(theme.muted_foreground, 0.3 * hover);
-    let track = off.mix(theme.accent.mix(theme.accent_hover, hover), on);
+/// As shadcn/ui's: a flat knob 1 px inside the ends of a track in the input border's color,
+/// which turns to the accent.
+fn switch(frame: &mut Frame<'_>, theme: &Ink, rect: Rect, clip: Rect, on: f32) {
+    let track = theme.border.mix(theme.accent, on);
     frame.rect_clipped(rect, rect.h / 2.0, track, clip);
-    // Held, the knob stretches along its way, as if about to move.
-    let d = rect.h - 4.0;
-    let w = d + 4.0 * press;
-    let knob = Rect::new(rect.x + 2.0 + on * (rect.w - 4.0 - w), rect.y + 2.0, w, d);
-    frame.within(clip, |f| {
-        f.shadow(knob, d / 2.0, 2.0, 1.0, Color::hex(0).alpha(0.18), None)
-    });
+    let d = (rect.h - 2.4).max(0.0);
+    let knob = Rect::new(
+        rect.x + 1.0 + on * (rect.w - 2.0 - d),
+        rect.y + (rect.h - d) / 2.0,
+        d,
+        d,
+    );
     // White on the neutral track; on the accent it takes the accent's text color for contrast.
     let color = Color::hex(0xffffff).mix(theme.accent_foreground, on);
     frame.rect_clipped(knob, d / 2.0, color, clip);

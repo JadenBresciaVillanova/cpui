@@ -257,7 +257,8 @@ fn a_table_is_as_tall_as_its_rows_up_to_a_limit() {
         .map(|(_, n)| n.bounds().unwrap().height())
         .collect();
     let row = f64::from(d.ctx.theme().row_height);
-    assert_eq!(heights, [4.0 * row + 3.0, 240.0]);
+    // Three rows under a header 8 px taller, a line and the frame's edges.
+    assert_eq!(heights, [3.0 * row + (row + 8.0) + 3.0, 240.0]);
 }
 
 #[test]

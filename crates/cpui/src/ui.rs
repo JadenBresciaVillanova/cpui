@@ -1673,12 +1673,18 @@ impl<'a> Ui<'a> {
     }
 
     fn text_leaf_range(&mut self, text: Range<u32>, size: f32, color: Color, bold: bool) -> u32 {
+        let font = match bold {
+            true => Font::ui(size).bold(),
+            false => Font::ui(size),
+        };
+        self.font_leaf(text, font, color)
+    }
+
+    /// One line of `text` in `font` that does not shrink, as on a button or a badge.
+    fn font_leaf(&mut self, text: Range<u32>, font: Font, color: Color) -> u32 {
         self.text_node(TextSpec {
             text,
-            font: match bold {
-                true => Font::ui(size).bold(),
-                false => Font::ui(size),
-            },
+            font,
             color,
             wrap: false,
             line_clamp: None,

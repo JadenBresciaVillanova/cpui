@@ -2103,17 +2103,17 @@ impl Style {
         self.ring(FOCUS_RING, theme.ring.alpha(theme.ring.a * t))
     }
 
-    /// The border and focus ring of a control that takes a value: the border strengthens under
-    /// the pointer (`hover`) and turns to the accent with focus (`focus`), the ring shows at
-    /// strength `ring`, and both are in the danger color when the value is `invalid`.
+    /// The border and focus ring of a control that takes a value, as shadcn/ui's: the border
+    /// turns to the ring's color with focus (`focus`), the ring shows at strength `ring`, and
+    /// both are in the danger color when the value is `invalid`.
     pub(crate) fn field_frame(
         self,
         theme: &Theme,
-        (hover, focus, ring): (f32, f32, f32),
+        (focus, ring): (f32, f32),
         invalid: bool,
     ) -> Style {
         if !invalid {
-            let border = theme.border.mix(theme.border_strong, hover).mix(theme.accent, focus);
+            let border = theme.border.mix(theme.ring.alpha(1.0), focus);
             return self.border(1, border).focus_ring(theme, ring);
         }
         let style = self.border(1, theme.danger);

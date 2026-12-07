@@ -17,6 +17,10 @@ cpui.workspace = true
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen.workspace = true
 
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# PNG files for --snapshot.
+cpui-render.workspace = true
+
 [lints]
 workspace = true
 

@@ -1,14 +1,14 @@
 use std::ops::RangeInclusive;
 
-use cpui_render::{Color, Rect};
+use cpui_render::{Color, Corners, Rect};
 
 use super::{Element, Kind, Num, Painter, Response, Ui, Widget};
 use crate::input::{Key, KeySet};
 use crate::style::Sizing;
 
 const THUMB: f32 = 16.0;
-/// Thickness of slider tracks and progress bars.
-const TRACK: f32 = 6.0;
+/// Thickness of slider tracks and progress bars, as shadcn/ui's.
+const TRACK: f32 = 4.0;
 /// The keys a focused thumb claims; see [`nudged`].
 const KEYS: KeySet = KeySet::of(&[
     Key::Left,
@@ -194,10 +194,20 @@ impl Widget for Progress {
         let response = ui.canvas(self.width, TRACK).paint(|p| {
             let (w, h) = p.size();
             let theme = *p.theme();
-            p.rounded(Rect::new(0.0, 0.0, w, h), h / 2.0, theme.muted);
+            let r = h / 2.0;
+            p.rounded(Rect::new(0.0, 0.0, w, h), r, theme.muted);
             if fraction > 0.0 {
-                let fill = (w * filled).max(h);
-                p.rounded(Rect::new(0.0, 0.0, fill, h), h / 2.0, theme.accent);
+                // As shadcn/ui's, the bar slides along inside the track: its end is square
+                // until it reaches the track's round end.
+                let fill = (w * filled).max(r);
+                let end = (r - (w - fill)).clamp(0.0, r);
+                let corners = Corners {
+                    top_left: r,
+                    top_right: end,
+                    bottom_right: end,
+                    bottom_left: r,
+                };
+                p.rounded(Rect::new(0.0, 0.0, fill, h), corners, theme.accent);
             }
         });
         if let Some(&(id, node)) = ui.ctx.widgets.last() {

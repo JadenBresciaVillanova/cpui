@@ -8,8 +8,8 @@
 use std::sync::{Mutex, OnceLock};
 
 use cpui::{
-    Align, App, ButtonVariant, Color, Font, FontSpec, Frame, Options, Rect, Sizing, Sort,
-    SortDirection, Stroke, TableColumn, Tone, Ui, Waker,
+    Align, App, BaseColor, ButtonVariant, Color, Font, FontSpec, Frame, Options, Rect, Sizing,
+    Sort, SortDirection, Stroke, TableColumn, Theme, Ui, Waker,
 };
 
 use crate::host::{applied, mark, now};
@@ -21,25 +21,66 @@ static WAKER: OnceLock<Waker> = OnceLock::new();
 /// Generates the data of `scene` with `rows` rows (or chart points) and runs it with `options`.
 /// Returns at once in a browser.
 pub fn run(scene: &str, rows: usize, options: Options) -> Result<(), cpui::Error> {
-    let scene = match scene {
-        "table" => Scene::Table,
-        "cards" => Scene::Cards,
-        "chart" => Scene::Chart,
-        "components" => Scene::Components,
-        _ => Scene::List,
-    };
     let t0 = now();
-    let bench = Bench::new(scene, rows);
+    let bench = Bench::new(Scene::named(scene), rows);
     mark("dataMs", now() - t0);
-    // The same two files the web pages load with @font-face.
-    let options = options
-        .font(FontSpec::Bytes(include_bytes!(
-            "../../../assets/fonts/Inter-Regular.ttf"
-        )))
-        .font(FontSpec::Bytes(include_bytes!(
-            "../../../assets/fonts/Inter-SemiBold.ttf"
-        )));
+    let mut options = options.theme(theme());
+    options.fonts.ui.extend(fonts());
     cpui::run(options, bench)
+}
+
+/// The same two files the web pages load with @font-face.
+fn fonts() -> [FontSpec; 2] {
+    [
+        FontSpec::Bytes(include_bytes!("../../../assets/fonts/Inter-Regular.ttf")),
+        FontSpec::Bytes(include_bytes!("../../../assets/fonts/Inter-SemiBold.ttf")),
+    ]
+}
+
+/// The theme of the web pages: shadcn's neutral colors (`bench/src/index.css`) and radii.
+pub fn theme() -> Theme {
+    let base = Theme::light()
+        .with_base_color(BaseColor::Neutral)
+        .with_accent(Color::hex(0x171717));
+    Theme {
+        secondary: base.muted,
+        danger: Color::hex(0xe7000b),
+        ring: Color::hex(0xa1a1a1).alpha(0.5),
+        radius_sm: 6.0,
+        radius: 10.0,
+        radius_lg: 14.0,
+        ..base
+    }
+}
+
+/// Draws `scene` with `rows` rows into memory, `width` × `height` at 1×, with `theme` and
+/// without transitions, and returns its pixels as RGBA, to compare with the web pages' shots.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn snapshot(
+    scene: &str,
+    rows: usize,
+    (width, height): (f32, f32),
+    theme: Theme,
+) -> Result<(u32, u32, Vec<u8>), cpui::Error> {
+    let mut bench = Bench::new(Scene::named(scene), rows);
+    let mut set = cpui::FontSet::default();
+    set.ui.extend(fonts());
+    let mut target = cpui::Offscreen::with_fonts(width, height, 1.0, &set)?;
+    let mut ctx = cpui::Context::new(Theme {
+        motion: 0.0,
+        ..theme
+    });
+    // Layout settles over a few frames: measured sizes feed the next one.
+    for _ in 0..4 {
+        ctx.frame(&mut target, &mut bench);
+    }
+    let shot = target.snapshot();
+    let rgba = shot
+        .pixels
+        .iter()
+        .flat_map(|&p| [(p >> 16) as u8, (p >> 8) as u8, p as u8, 0xff])
+        .collect();
+    Ok((shot.width, shot.height, rgba))
 }
 
 /// Asks for `name`: `sort`, `update:on`, `update:off`, `stream:on` or `stream:off`.
@@ -58,6 +99,18 @@ enum Scene {
     Chart,
     /// One of each widget, to set beside the shadcn/ui component it is compared with.
     Components,
+}
+
+impl Scene {
+    fn named(name: &str) -> Scene {
+        match name {
+            "table" => Scene::Table,
+            "cards" => Scene::Cards,
+            "chart" => Scene::Chart,
+            "components" => Scene::Components,
+            _ => Scene::List,
+        }
+    }
 }
 
 // --- Data: the same generator as `bench/src/data.js`. ---
@@ -118,12 +171,15 @@ fn rows(n: usize) -> Vec<Row> {
         .collect()
 }
 
-fn tone(status: u8) -> Tone {
+/// A status badge as shadcn's pages show it (`statusVariant` in `bench/src/svelte/common.js`):
+/// filled, secondary, outlined and destructive.
+fn status_badge(ui: &mut Ui<'_>, status: u8) {
+    let badge = ui.badge(STATUS[status as usize]);
     match status {
-        0 => Tone::Success,
-        2 => Tone::Warning,
-        3 => Tone::Danger,
-        _ => Tone::Neutral,
+        0 => drop(badge.primary()),
+        2 => drop(badge.outline()),
+        3 => drop(badge.danger()),
+        _ => drop(badge),
     }
 }
 
@@ -232,7 +288,7 @@ impl Bench {
                 ui.text(r.id).muted().w(64);
                 ui.text(&r.name).w(160).truncate();
                 ui.text(&r.email).w_fill().truncate();
-                ui.badge(STATUS[r.status as usize]).tone(tone(r.status));
+                status_badge(ui, r.status);
                 ui.text(format_args!("${:.2}", r.amount)).w(96).text_align(Align::End);
             });
         });
@@ -259,9 +315,7 @@ impl Bench {
                     row.text(r.id);
                     row.text(&r.name);
                     row.text(&r.email);
-                    row.cell(|ui| {
-                        ui.badge(STATUS[r.status as usize]).tone(tone(r.status));
-                    });
+                    row.cell(|ui| status_badge(ui, r.status));
                     row.text(format_args!("${:.2}", r.amount));
                 });
         if table.sort_changed() {
@@ -323,8 +377,8 @@ impl Bench {
                 ui.button("Small").primary().small();
             });
             section(ui, "Badge", |ui| {
-                for (i, status) in STATUS.iter().enumerate() {
-                    ui.badge(status).tone(tone(i as u8));
+                for status in 0..STATUS.len() as u8 {
+                    status_badge(ui, status);
                 }
             });
             section(ui, "Switch", |ui| {
@@ -344,25 +398,25 @@ impl Bench {
                 ui.column().w(400).children(|ui| card(ui, &mut rows[0], 0));
             });
             section(ui, "Table", |ui| {
+                // The page's column widths include the cells' 8 px on each side.
                 let columns = [
-                    TableColumn::new("ID").w(60),
-                    TableColumn::new("Name").w(140),
+                    TableColumn::new("ID").w(44),
+                    TableColumn::new("Name").w(124),
                     TableColumn::new("Email").w_fill(),
-                    TableColumn::new("Status").w(100),
-                    TableColumn::new("Amount").w(100).align(Align::End),
+                    TableColumn::new("Status").w(84),
+                    TableColumn::new("Amount").w(84).align(Align::End),
                 ];
                 ui.column().w(720).children(|ui| {
+                    // The rows, a 40 px header, its line and the frame.
                     ui.table(&columns, rows.len())
                         .row_height(32)
-                        .h(32 * rows.len() as i32 + 41)
+                        .h(32 * rows.len() as i32 + 43)
                         .show(|row, i| {
                             let r = &rows[i];
                             row.text(r.id);
                             row.text(&r.name);
                             row.text(&r.email);
-                            row.cell(|ui| {
-                                ui.badge(STATUS[r.status as usize]).tone(tone(r.status));
-                            });
+                            row.cell(|ui| status_badge(ui, r.status));
                             row.text(format_args!("${:.2}", r.amount));
                         });
                 });
@@ -371,19 +425,22 @@ impl Bench {
     }
 }
 
+/// A project card, as `bench/src/svelte/Project.svelte` builds it from shadcn's card.
 fn card(ui: &mut Ui<'_>, r: &mut Row, tick: u32) {
     ui.card().children(|ui| {
-        ui.row().w_fill().gap(8).children(|ui| {
-            ui.heading(format_args!("Project {}", r.id));
-            ui.spacer();
-            ui.badge(STATUS[r.status as usize]).tone(tone(r.status));
+        ui.column().w_fill().gap(6).children(|ui| {
+            ui.row().w_fill().gap(8).children(|ui| {
+                ui.text(format_args!("Project {}", r.id)).text_size(18).font_medium();
+                ui.spacer();
+                status_badge(ui, r.status);
+            });
+            ui.text(format_args!("{} · {}", r.name, r.email)).muted().truncate();
         });
-        ui.text(format_args!("{} · {}", r.name, r.email)).muted().text_sm().truncate();
         ui.progress(f64::from((u32::from(r.progress) + tick) % 101) / 100.0).w_fill();
         ui.row().w_fill().gap(8).children(|ui| {
             ui.switch(&mut r.enabled, "Enabled");
             ui.spacer();
-            ui.button("Open").small();
+            ui.button("Open").primary().small();
         });
     });
 }

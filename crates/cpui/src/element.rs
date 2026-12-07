@@ -84,11 +84,9 @@ pub(crate) enum Content {
         on: f32,
         hover: f32,
     },
-    /// `on` is the progress, `hover` and `press` the pointer's (each 0–1).
+    /// `on` is the progress (0–1).
     Switch {
         on: f32,
-        hover: f32,
-        press: f32,
     },
     /// Recorded by [`Ui::canvas`](crate::Ui::canvas) at `size`, taken from the previous frame.
     Drawing {
@@ -107,7 +105,6 @@ impl Content {
     pub(crate) fn overflow(&self) -> f32 {
         match self {
             Content::Text { metrics, .. } | Content::Rich { metrics, .. } => metrics.overflow(),
-            Content::Switch { .. } => 2.0,
             _ => 0.0,
         }
     }

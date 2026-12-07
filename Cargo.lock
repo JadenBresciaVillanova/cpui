@@ -691,6 +691,7 @@ name = "cpui-web-bench"
 version = "0.1.4"
 dependencies = [
  "cpui",
+ "cpui-render",
  "wasm-bindgen",
 ]
 

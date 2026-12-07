@@ -53,6 +53,14 @@ Without the native app, for example with Live Server, `http://127.0.0.1:5500/ben
 
 `npm run shots` saves screenshots of every scene in every framework, native included, before and after interacting, to `results/shots/`.
 
+The native app also draws a scene offscreen, in the pages' fonts and theme, to set beside their screenshots pixel by pixel. This works without a window, on any platform:
+
+```powershell
+cargo run --release -p cpui-web-bench --bin cpui-bench-native -- --scene components --rows 6 --snapshot components.png
+# CPUI's own theme instead of shadcn's neutral one
+cargo run --release -p cpui-web-bench --bin cpui-bench-native -- --scene components --rows 6 --snapshot components.png --theme cpui
+```
+
 ## Measure
 
 ```powershell

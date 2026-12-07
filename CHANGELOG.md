@@ -33,6 +33,8 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - `pointer_moves` on a custom area runs `App::ui` on every pointer move over it, not only when the hovered widget changes, for content that follows the pointer such as a chart's tooltip.
 - The `CPUI_FRAMES` environment variable reports every frame's time to stderr, for benchmarks that measure from outside the app.
 - The `cpui-charts` crate, not yet published, draws ECharts options as ECharts lays them out, and `bench/` compares CPUI with shadcn-svelte and ECharts scene by scene.
+- `outline` on a badge draws a border in place of its fill, as shadcn/ui's outline badge.
+- The bench app's `--snapshot shot.png` draws a scene offscreen with the web pages' fonts and theme, to compare with their screenshots pixel by pixel; `--theme cpui` draws it in CPUI's own theme.
 
 ### Changed
 
@@ -41,6 +43,15 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - A wheel notch's glide no longer brakes the moment it starts, so frames jump less. (#268)
 - Menus, popovers, hover cards, tooltips, selects and the other floating panels fade in as they open and out once closed, over the theme's `motion`, as dialogs do. (#276)
 - A hover card opens after the pointer rests on its trigger for 500 ms instead of 700 ms. (#276)
+- Widgets look as shadcn/ui's do:
+  - Buttons and badges set their text in medium weight, buttons keep 11 px of padding at the sides (9 on the small size), and outline buttons take the ordinary border color.
+  - **Breaking:** the danger button shows danger-colored text on a faint tint of the color, as shadcn/ui's destructive button, instead of white on red.
+  - A primary badge is filled with the accent; badges are 20 px high.
+  - Switches are 32 × 18.4 px with a flat 16 px knob on a track of the border color, without a hover or press effect.
+  - Progress bars and slider tracks are 4 px thick, and a progress bar's end is square until it reaches the track's end.
+  - Text inputs, selects and comboboxes keep their border under the pointer, and with focus it takes the color of the theme's `ring`, which is the accent's in the built-in themes.
+  - Cards have no shadow.
+  - A table's header is 8 px taller than its rows, up to 40 px, with medium text in the foreground color; rows have a line between them, half the muted fill under the pointer and all of it when selected, and cells are 8 px from the edge and 16 px apart.
 
 ### Deprecated
 

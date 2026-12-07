@@ -3,7 +3,7 @@
 use std::fmt::Display;
 use std::ops::Range;
 
-use cpui_render::Color;
+use cpui_render::{Color, Font, FontWeight};
 
 use super::{Element, IconName, Kind, Response, Ui, Widget};
 use crate::element::Content;
@@ -154,12 +154,17 @@ macro_rules! tones {
 
 /// A badge made by [`Ui::badge`], set up through [`Element`].
 ///
+/// As shadcn/ui's: neutral by default, filled with the accent when
+/// [`primary`](Element::primary), tinted in the other tones, and bordered when
+/// [`outline`](Element::outline).
+///
 /// # Examples
 ///
 /// ```
 /// # use cpui::IconName;
 /// # cpui::doctest::show(move |ui| {
 /// ui.badge("Conflict").danger().icon(IconName::Warning);
+/// ui.badge("Draft").outline();
 /// # });
 /// ```
 #[derive(Debug, Clone)]
@@ -167,6 +172,7 @@ pub struct Badge {
     text: Range<u32>,
     tone: Tone,
     icon: Option<IconName>,
+    outline: bool,
 }
 
 impl<'a> Ui<'a> {
@@ -188,6 +194,7 @@ impl<'a> Ui<'a> {
             text,
             tone: Tone::Neutral,
             icon: None,
+            outline: false,
         };
         Element::new(self, badge)
     }
@@ -195,19 +202,44 @@ impl<'a> Ui<'a> {
 
 tones!(Badge, "ui.badge(\"Beta\")");
 
+impl Element<'_, '_, Badge> {
+    /// A border in place of the fill, the text keeping the tone's color.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.badge("Pending").outline();
+    /// # });
+    /// ```
+    pub fn outline(self) -> Self {
+        self.with(|b| b.outline = true)
+    }
+}
+
 impl Widget for Badge {
     fn show(self, ui: &mut Ui<'_>) -> Response {
         let id = ui.next_id(Kind::Badge);
         let response = ui.respond(id);
         let t = ui.ctx.theme;
-        let (bg, fg) = self.tone.colors(&t);
-        let style = Style::row().px(8).py(2).gap(4).bg(bg).rounded(9999);
-        let node = ui.open(style, Content::Box);
+        let (bg, fg) = match self.tone {
+            Tone::Accent if !self.outline => (t.accent, t.accent_foreground),
+            tone => tone.colors(&t),
+        };
+        // shadcn/ui's: 20 px high, 8 px inside a 1 px border, the text 12 px and medium.
+        let height = (t.font_size_sm + 8.0).max(20.0);
+        let mut style = Style::row().h(height).px(9).gap(4).rounded(9999);
+        style = match self.outline {
+            true => style.border(1, t.border),
+            false => style.bg(bg),
+        };
+        let node = ui.open(style.center(), Content::Box);
         ui.decoration(id, node);
         if let Some(icon) = self.icon {
-            ui.icon_leaf(icon, t.font_size_sm + 1.0, fg);
+            ui.icon_leaf(icon, t.font_size_sm, fg);
         }
-        ui.text_leaf_range(self.text.clone(), t.font_size_sm, fg, false);
+        let font = Font::ui(t.font_size_sm).weight(FontWeight::MEDIUM);
+        ui.font_leaf(self.text.clone(), font, fg);
         ui.ctx.tree.close();
         let access = ui.describe(id, node, accesskit::Role::Label);
         access.value = self.text;

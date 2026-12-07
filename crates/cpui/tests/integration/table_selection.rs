@@ -162,9 +162,9 @@ fn dragging_a_header_edge_resizes_the_column() {
     assert_eq!(
         second(&d),
         (145.0, 145.0),
-        "border 1, padding 12, first column 120, gap 12"
+        "border 1, padding 8, first column 120, gap 16"
     );
-    // The handle is 7 wide, centered at 129.5.
+    // The handle is 7 wide, centered at 125.5.
     let drag = |d: &mut Driver<Wide>, from: f32, x: f32| {
         d.ctx.input.pointer = Some((from, 11.0));
         (d.ctx.input.pressed, d.ctx.input.down) = (true, true);
@@ -175,20 +175,20 @@ fn dragging_a_header_edge_resizes_the_column() {
         d.frame();
         d.frame();
     };
-    drag(&mut d, 129.5, 209.5);
+    drag(&mut d, 125.5, 205.5);
     assert_eq!(
         second(&d),
         (225.0, 225.0),
         "the handle's centre follows the pointer: 80 wider"
     );
-    drag(&mut d, 209.5, 20.0);
+    drag(&mut d, 205.5, 20.0);
     assert_eq!(
         second(&d),
         (65.0, 65.0),
         "not below the minimum width of 40"
     );
-    // The handle is now at 13 + 40 - 3.5.
-    let at = (49.5, 11.0);
+    // The handle is now at 9 + 40 - 3.5.
+    let at = (45.5, 11.0);
     d.click_at(at);
     d.click_at(at);
     d.frame();
@@ -228,10 +228,10 @@ fn column_widths_can_be_bound_to_the_application() {
         let found = nodes.iter().find(|(_, n)| n.value() == Some("乙0"));
         found.unwrap().1.bounds().unwrap().x0
     };
-    d.ctx.input.pointer = Some((129.5, 11.0));
+    d.ctx.input.pointer = Some((125.5, 11.0));
     (d.ctx.input.pressed, d.ctx.input.down) = (true, true);
     d.frame();
-    d.ctx.input.pointer = Some((209.5, 11.0));
+    d.ctx.input.pointer = Some((205.5, 11.0));
     d.frame();
     (d.ctx.input.released, d.ctx.input.down) = (true, false);
     d.frame();

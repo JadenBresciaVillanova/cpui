@@ -661,11 +661,10 @@ impl Widget for TextInput<'_> {
             ctx.touch.write(ctx.theme, true, ends, collapsed);
         }
 
-        // The frame: its border follows hover and focus, and icons sit in an outer row.
+        // The frame: its border follows focus, and icons sit in an outer row.
         if response.hovered || response.pressed {
             ui.ctx.cursor = CursorIcon::Text;
         }
-        let hover = ui.ctx.animate(id, 0, if response.hovered { 1.0 } else { 0.0 });
         let ring = ui.ctx.animate(id, 1, if focused { 1.0 } else { 0.0 });
         let invalid = ui.invalid;
         let advance = editor.layout.advance;
@@ -682,7 +681,7 @@ impl Widget for TextInput<'_> {
                 .px(pad.0)
                 .rounded(theme.radius)
                 .bg(theme.surface)
-                .field_frame(&theme, (hover, ring, ring), invalid)
+                .field_frame(&theme, (ring, ring), invalid)
                 .dimmed(&theme, disabled)
         };
         let style = if bare {

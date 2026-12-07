@@ -58,9 +58,7 @@ impl Ui<'_> {
         content: impl FnOnce(&mut Ui<'_>) -> R,
     ) -> (u32, R) {
         let t = self.ctx.theme;
-        let hovered = if button.response.hovered { 1.0 } else { 0.0 };
-        let hover = self.ctx.animate(button.id, 0, hovered);
-        // Open, the border takes the accent as with focus, without the ring.
+        // Open, the border takes the ring's color as with focus, without the ring.
         let open = if button.open { 1.0 } else { 0.0 };
         let style = Style::row()
             .w(width)
@@ -68,7 +66,7 @@ impl Ui<'_> {
             .h(height)
             .px(px)
             .bg(t.surface)
-            .field_frame(&t, (hover, open, button.ring), self.invalid)
+            .field_frame(&t, (open, button.ring), self.invalid)
             .rounded(t.radius)
             .dimmed(&t, button.disabled);
         let node = self.open(style, Content::Box);

@@ -844,8 +844,10 @@ impl<'u, 'a> Table<'u, 'a> {
         let highlighted = moved.or(before);
         let seen = ui.local((table, "seen"), || None::<usize>);
         let reveal = moved.or(highlighted.filter(|_| highlighted != seen));
+        // A header 8 px taller than the rows, up to shadcn/ui's 40 px at 32 px controls.
+        let head = (row_height + 8.0).min(theme.control_height + 8.0).max(row_height);
         // Header, separator, rows and the frame's own edges.
-        let fitted = (rows + 1) as f32 * row_height + 3.0;
+        let fitted = rows as f32 * row_height + head + 3.0;
         let tallest = ui.ctx.theme.taller_rows(MAX_HEIGHT);
         let height = height.unwrap_or(Sizing::Fixed(fitted.min(tallest)));
         let disabled = ui.disabled;
@@ -859,7 +861,8 @@ impl<'u, 'a> Table<'u, 'a> {
             .dimmed(&theme, disabled);
         let node = ui.open(frame, Content::Box);
         ui.ctx.widgets.push((table, node));
-        let row_style = Style::row().w_fill().px(12).gap(12);
+        // shadcn/ui's cells: 8 px inside each, so 16 between two.
+        let row_style = Style::row().w_fill().px(8).gap(16);
         let (mut clicked, mut secondary, mut hovered) = (None, None, None);
         let mut sorted = None;
         // Taken out here and put back at the end to avoid allocating.
@@ -890,7 +893,7 @@ impl<'u, 'a> Table<'u, 'a> {
                 columns,
                 current,
                 &mut widths,
-                setup.make_room(row_style.h(row_height), true, false),
+                setup.make_room(row_style.h(head), true, false),
             );
             if !disabled {
                 ui.focus_order(table, node);
@@ -926,13 +929,16 @@ impl<'u, 'a> Table<'u, 'a> {
                     Some(set) => set.contains(&index),
                     None => highlighted == Some(index),
                 };
-                let background = if on {
-                    theme.accent.alpha(0.14)
-                } else {
-                    theme.muted.alpha(hover)
+                // As shadcn/ui's rows: half the muted fill under the pointer, all of it selected,
+                // and a line below each but the last.
+                let background = match on {
+                    true => theme.muted,
+                    false => theme.muted.alpha(theme.muted.a * 0.5 * hover),
                 };
-                let node = ui.open(row_style.h_fill().bg(background), Content::Box);
+                let line = Style::column().w_fill().h_fill().bg(background);
+                let node = ui.open(line, Content::Box);
                 ui.ctx.widgets.push((id, node));
+                ui.open(row_style.h_fill(), Content::Box);
                 ui.nested(id, |ui| {
                     let mut cells = TableRow {
                         ui,
@@ -945,6 +951,11 @@ impl<'u, 'a> Table<'u, 'a> {
                     row(&mut cells, index);
                     cells.finish();
                 });
+                ui.ctx.tree.close();
+                if index + 1 < rows {
+                    let rule = Style::default().w_fill().h(1).bg(theme.border);
+                    ui.leaf(rule, (0.0, 0.0), Content::Box);
+                }
                 ui.ctx.tree.close();
                 let access = ui.describe(id, node, accesskit::Role::Row);
                 access.selected = Some(on);
@@ -1080,7 +1091,6 @@ impl Ui<'_> {
         widths: &mut [f32],
         style: Style,
     ) -> Option<usize> {
-        let muted = self.ctx.theme.muted_foreground;
         let mut sorted = None;
         let room = self.ctx.full_rect_of(table).map(|r| r.w);
         self.open(style, Content::Box);
@@ -1101,8 +1111,7 @@ impl Ui<'_> {
                 }
             } else {
                 self.container(inner).children(|ui| {
-                    let text = ui.widget_text(column.title).text_sm().font_bold();
-                    text.text_color(muted).truncate();
+                    ui.widget_text(column.title).font_medium().truncate();
                 });
             }
             if column.resizable {
@@ -1216,11 +1225,6 @@ impl Ui<'_> {
             Some(SortDirection::Ascending) => (IconName::ArrowUp, t.foreground),
             None => (IconName::ArrowUp, t.muted_foreground.alpha(0.6 * hover)),
         };
-        let color = if direction.is_some() {
-            t.foreground
-        } else {
-            t.muted_foreground
-        };
         let size = t.font_size_sm;
         // End-aligned columns put the arrow first so the title stays aligned with the numbers.
         let arrow_first = matches!(column.align, Align::End);
@@ -1228,7 +1232,7 @@ impl Ui<'_> {
             if arrow_first {
                 ui.icon_leaf(icon, size, arrow);
             }
-            ui.widget_text(column.title).text_sm().font_bold().text_color(color).truncate();
+            ui.widget_text(column.title).font_medium().truncate();
             if !arrow_first {
                 ui.icon_leaf(icon, size, arrow);
             }

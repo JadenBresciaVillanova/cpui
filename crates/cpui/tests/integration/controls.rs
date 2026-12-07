@@ -375,7 +375,8 @@ fn row_point(d: &Driver<Page>, row: usize) -> (f32, f32) {
     let b = d.first(Role::Table).bounds().unwrap();
     (
         b.x0 as f32 + 40.0,
-        b.y0 as f32 + 21.0 + (row as f32 + 0.5) * 20.0,
+        // The frame's edge, a header 8 px taller than the rows, and its line.
+        b.y0 as f32 + 30.0 + (row as f32 + 0.5) * 20.0,
     )
 }
 

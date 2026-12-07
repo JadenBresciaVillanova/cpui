@@ -3,6 +3,8 @@
 use std::fmt::Display;
 use std::ops::Range;
 
+use cpui_render::{Font, FontWeight};
+
 use super::{Element, IconName, Kind, Response, Size, Ui, Widget};
 use crate::action::{Action, ActionKey};
 use crate::element::Content;
@@ -36,7 +38,7 @@ pub enum ButtonVariant {
     Outline,
     /// No background until hovered.
     Ghost,
-    /// A destructive action: red background.
+    /// A destructive action: danger-colored text on a faint tint of it.
     Danger,
     /// Accent text without a background.
     Link,
@@ -367,13 +369,12 @@ impl Widget for Button {
                 t.accent_foreground,
                 None,
             ),
-            ButtonVariant::Danger => (
-                t.danger,
-                t.danger_hover,
-                t.danger_active,
-                t.danger_foreground,
-                None,
-            ),
+            ButtonVariant::Danger => {
+                // As shadcn/ui's destructive button: a tint that deepens under the pointer.
+                let (rest, over) = if t.is_dark() { (0.2, 0.3) } else { (0.1, 0.2) };
+                let tint = |a: f32| t.danger.alpha(t.danger.a * a);
+                (tint(rest), tint(over), tint(over + 0.08), t.danger, None)
+            }
             ButtonVariant::Secondary => (
                 t.secondary,
                 t.secondary.mix(t.secondary_foreground, 0.05),
@@ -386,7 +387,7 @@ impl Widget for Button {
                 t.muted,
                 t.muted.mix(t.foreground, 0.06),
                 t.foreground,
-                Some(t.border_strong),
+                Some(t.border),
             ),
             ButtonVariant::Ghost => (
                 clear,
@@ -408,15 +409,12 @@ impl Widget for Button {
         } else {
             bg.mix(over, hover)
         };
-        let (height, px, size) = (
-            self.size.height(&t),
-            self.size.padding(&t),
-            self.size.font(&t),
-        );
-        let px = if self.variant == ButtonVariant::Link {
-            2.0
-        } else {
-            px
+        let (height, size) = (self.size.height(&t), self.size.font(&t));
+        // As shadcn/ui's: 10 px inside a 1 px border, 8 on the small size, at 8 px spacing.
+        let px = match (self.variant, self.size) {
+            (ButtonVariant::Link, _) => 2.0,
+            (_, Size::Small) => t.spacing + 1.0,
+            _ => t.spacing * 1.25 + 1.0,
         };
         let mut style = Style::row()
             .w(self.width)
@@ -451,7 +449,8 @@ impl Widget for Button {
             ui.icon_leaf(icon, icon_size, text);
         }
         if !icon_only {
-            ui.text_leaf_range(self.text.clone(), size, text, false);
+            let font = Font::ui(size).weight(FontWeight::MEDIUM);
+            ui.font_leaf(self.text.clone(), font, text);
             if let Some(icon) = self.icon_end {
                 ui.icon_leaf(icon, icon_size, text);
             }

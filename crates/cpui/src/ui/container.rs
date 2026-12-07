@@ -1077,7 +1077,8 @@ impl<'a> Ui<'a> {
         Container::new(self, Style::column(), Mode::Scroll)
     }
 
-    /// A full-width column with the theme's card padding, gap, surface, border, radius and shadow.
+    /// A full-width column with the theme's card padding, gap, surface, border and radius: as
+    /// shadcn/ui's card, flat.
     ///
     /// # Examples
     ///
@@ -1097,8 +1098,7 @@ impl<'a> Ui<'a> {
             .gap(t.spacing * 1.5)
             .bg(t.surface)
             .border(1, t.border)
-            .rounded(t.radius_lg)
-            .shadow(12, 2, t.shadow);
+            .rounded(t.radius_lg);
         Container::new(self, style, Mode::Plain)
     }
 
